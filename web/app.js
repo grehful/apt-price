@@ -45,6 +45,42 @@
     else sessionTax[cid] = (sessionTax[cid] || []).concat(rows);
   }
 
+  // ---- 네이버 연결 정보 (문제 해결용) ----
+  const diagLog = {}; // {id: {page, apis:[]}}
+  function diagFor(cid) { return diagLog[cid] || (diagLog[cid] = { page: null, apis: [] }); }
+  function logApi(cid, url, j, types, arts) {
+    const d = diagFor(cid);
+    let path = url; try { const u = new URL(url); path = u.host.split('.')[0] + u.pathname; } catch (e) {}
+    const keys = j && typeof j === 'object' ? Object.keys(j.result && typeof j.result === 'object' ? j.result : j).slice(0, 8).join(',') : '';
+    d.apis.unshift(`${path} · 키[${keys}] · 평형번호 ${types} · 매물 ${arts}`);
+    d.apis = d.apis.slice(0, 15);
+  }
+  // 네이버 화면의 평형 링크(…articlePyeongTypeNumbers=N) 와 글자(84A㎡ 등)로 평형 번호 알아내기
+  window.__diag = (cid, json) => {
+    if (!cid) return;
+    let o; try { o = JSON.parse(json); } catch (e) { return; }
+    diagFor(cid).page = { at: Date.now(), url: o.u, links: o.links || [], chips: o.chips || [] };
+    const types = [];
+    for (const l of o.links || []) {
+      const m = String(l.h || '').match(/PyeongTypeNumbers?=(\d+)(?:[,&]|$)/i);
+      if (!m) continue;
+      const t = String(l.t || '');
+      const pm = t.match(/(\d{2})\s*평/);
+      const a = areaOf(t);
+      if (pm) types.push({ no: +m[1], ex: null, sup: +pm[1] * 3.3058 });
+      else if (a) types.push({ no: +m[1], ex: a.ex, sup: a.sup });
+    }
+    if (types.length) onTypes(cid, types);
+    if (detailId === cid) renderDetail();
+  };
+
+  function onTypes(cid, types) {
+    const it0 = items.find(x => x.id === cid);
+    if (!it0) { sessionPtypes[cid] = (sessionPtypes[cid] || []).concat(types); return; }
+    if (mergePtypes(it0, types)) save();
+    if (naverOpen && naverOpen.id === cid && !naverOpen.withPy && Naver.pyeongNumbers(it0.ptypes, it0.pys).length) openItemNaver(it0);
+  }
+
   // 네이버 화면에 보인 공시가격·보유세 (글자에서 읽은 값)
   window.__taxInfo = (cid, json) => {
     if (!cid) return;
@@ -125,17 +161,8 @@
     cid = cid || Naver.findComplexId(url, '');
     if (!cid) return;
     const types = Naver.extractPyeongTypes(j);
-    if (types.length) {
-      const it0 = items.find(x => x.id === cid);
-      if (it0) {
-        const added = mergePtypes(it0, types);
-        if (added) save();
-        // 평형 번호를 처음 알게 됐으면, 고른 평형만 보이는 주소로 다시 연다
-        if (naverOpen && naverOpen.id === cid && !naverOpen.withPy && Naver.pyeongNumbers(it0.ptypes, it0.pys).length) {
-          openItemNaver(it0);
-        }
-      } else sessionPtypes[cid] = (sessionPtypes[cid] || []).concat(types);
-    }
+    logApi(cid, url, j, types.length, Naver.extract(j).length);
+    if (types.length) onTypes(cid, types); // 평형 번호를 처음 알게 되면 고른 평형 주소로 다시 연다
     const deals = Naver.extractDeals(j, url);
     if (deals.length) {
       const it = items.find(x => x.id === cid);
@@ -291,7 +318,24 @@
       <div class="chips">${chips(it.pys, 'data-cp')}</div>
       ${body}
       <div class="acts"><button class="go" data-a="go" ${b ? 'disabled' : ''}>${it.arts ? '새로고침' : '시세 불러오기'}</button><button class="nv" data-a="nv">네이버에서 보기</button><button class="gr" data-a="gr">그래프로 보기</button></div>
-    </article>`;
+    </article>${diagBlock(it)}`;
+  }
+
+  function diagBlock(it) {
+    const d = diagLog[it.id];
+    const nums = Naver.pyeongNumbers(it.ptypes, it.pys);
+    const lines = [
+      `평형 번호: ${(it.ptypes || []).map(t => t.no + '=' + (t.ex ? '전용' + Math.round(t.ex) : t.sup ? '공급' + Math.round(t.sup) : '?')).join(', ') || '아직 모름'}`,
+      `고른 평형 번호: ${nums.join(',') || '없음'}`,
+      `여는 주소: ${naverUrl(it)}`,
+    ];
+    if (d && d.page) {
+      lines.push(`화면 주소: ${d.page.url}`);
+      lines.push(`면적 글자: ${d.page.chips.join(' | ') || '없음'}`);
+      lines.push(`평형 링크: ${d.page.links.map(l => l.t + ' → ' + l.h).join(' | ') || '없음'}`);
+    } else lines.push('화면 정보: 이번 실행에서 네이버에서 보기를 아직 안 열었어요');
+    if (d && d.apis.length) lines.push('받은 데이터:', ...d.apis);
+    return `<details class="diag"><summary>네이버 연결 정보 (문제 해결용)</summary><pre>${esc(lines.join('\n'))}</pre></details>`;
   }
 
   // 보유세: 네이버에서 본 값이 있으면 그 값, 없으면 중층 기준 추정

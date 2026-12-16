@@ -163,6 +163,32 @@
     }, 500);
   }
 
+  // ---- 네이버 화면 정보 기록 (평형 링크·면적 버튼 글자) ----
+  if (!window.__aptDiag) {
+    window.__aptDiag = true;
+    var diagT = null, lastDiag = '';
+    var diag = function () {
+      if (!document.body || !window.LandSpy || !window.LandSpy.diag) return;
+      var links = [].slice.call(document.querySelectorAll('a[href*="yeong"],a[href*="Pyeong"],a[href*="space"]')).slice(0, 40)
+        .map(function (a) { return { h: a.getAttribute('href'), t: text(a).slice(0, 40) }; });
+      var seen = {}, chips = [];
+      var els = document.querySelectorAll('button,a,li,[role=tab],[role=option],[role=button],label,span');
+      for (var i = 0; i < els.length && chips.length < 40; i++) {
+        var x = text(els[i]);
+        if (x.length > 24 || !/(㎡|m²|평)/.test(x) || seen[x]) continue;
+        seen[x] = 1;
+        chips.push(x + ' <' + els[i].tagName.toLowerCase() + (els[i].getAttribute('role') ? ' ' + els[i].getAttribute('role') : '') + '>');
+      }
+      var key = JSON.stringify({ u: location.href, links: links, chips: chips });
+      if (key === lastDiag) return;
+      lastDiag = key;
+      window.LandSpy.diag(key);
+    };
+    new MutationObserver(function () { clearTimeout(diagT); diagT = setTimeout(diag, 1200); })
+      .observe(document.documentElement, { childList: true, subtree: true });
+    setTimeout(diag, 1500);
+  }
+
   // ---- 화면에 보이는 공시가격·보유세를 앱에 기록 ----
   if (!window.__aptTax) {
     var LABELS = [['gongsi', /^공시\s?가(격)?/], ['prop', /^재산세/], ['jong', /^(종합부동산세|종부세)/], ['total', /^(총\s?)?보유세/]];

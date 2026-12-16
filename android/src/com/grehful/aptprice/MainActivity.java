@@ -216,8 +216,8 @@ public class MainActivity extends Activity {
 
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
-                // 화면 문서에만 앱 스크립트를 넣는다. 나머지 요청은 WebView가 직접 받아야 빠르다.
-                return injectIntoDocument(req);
+                // 네이버 요청은 모두 WebView가 직접 받는다 (대신 받으면 느려짐)
+                return null;
             }
 
             @Override
@@ -520,6 +520,13 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public boolean filterOn() { return filterOn; }
+
+        @JavascriptInterface
+        public void diag(String json) {
+            if (json == null || json.length() > 20000) return;
+            String id = currentId;
+            callJs("window.__diag&&window.__diag(" + JSONObject.quote(id == null ? "" : id) + "," + JSONObject.quote(json) + ")");
+        }
 
         @JavascriptInterface
         public void taxInfo(String json) {
