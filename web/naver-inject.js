@@ -5,7 +5,7 @@
 (function () {
   if (!window.__aptHooked) {
     window.__aptHooked = true;
-    var want = /article|real|price|deal|trade|graph|chart|tax|public|official|pblntf/i;
+    var want = /article|real|price|deal|trade|graph|chart|tax|public|official|pblntf|pyeong|space|complex/i;
     var send = function (u, t) {
       try {
         if (typeof t === 'string' && t.length < 3000000 && /^\s*[\[{]/.test(t) && want.test(u) && window.LandSpy) {

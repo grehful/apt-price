@@ -55,7 +55,21 @@
     applyTax(cid, [row]);
   };
   const DAY = 86400000;
-  const naverUrl = id => `https://fin.land.naver.com/complexes/${id}?tab=article&articleTradeTypes=A1`;
+  // 매매 + 고른 평형(단지의 평형 번호를 알면) 으로 여는 새 네이버 주소
+  const naverUrl = it => {
+    const nums = Naver.pyeongNumbers(it.ptypes, it.pys);
+    return `https://fin.land.naver.com/complexes/${it.id}?tab=article&articleTradeTypes=A1` +
+      (nums.length ? `&articlePyeongTypeNumbers=${nums.join(',')}` : '');
+  };
+  let naverOpen = null; // {id, withPy} 지금 네이버 화면에 열린 단지
+  const sessionPtypes = {};
+  function mergePtypes(it, types) {
+    const m = new Map((it.ptypes || []).map(t => [t.no, t]));
+    let added = false;
+    for (const t of types) if (!m.has(t.no)) { m.set(t.no, t); added = true; }
+    it.ptypes = [...m.values()].sort((a, b) => a.no - b.no);
+    return added;
+  }
   const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
   // 호가 기록: 평형별 하루 1개 (같은 날은 덮어씀), 1년치만
@@ -94,6 +108,11 @@
     if (window.Land) return new Promise(res => { const id = 'r' + (++seq); pending[id] = res; window.Land.get(id, url); });
     return fetch(url).then(async r => ({ status: r.status, body: await r.text(), url: r.url }), () => ({ status: 0, body: '', url }));
   }
+  function openItemNaver(it) {
+    const url = naverUrl(it);
+    naverOpen = { id: it.id, withPy: /articlePyeongTypeNumbers/.test(url) };
+    openNaver(url, it.id, it.pys);
+  }
   function openNaver(url, cid, pys) {
     if (cid) session[cid] = new Map();
     const p = (pys || []).join(',');
@@ -105,6 +124,18 @@
     let j; try { j = JSON.parse(body); } catch (e) { return; }
     cid = cid || Naver.findComplexId(url, '');
     if (!cid) return;
+    const types = Naver.extractPyeongTypes(j);
+    if (types.length) {
+      const it0 = items.find(x => x.id === cid);
+      if (it0) {
+        const added = mergePtypes(it0, types);
+        if (added) save();
+        // 평형 번호를 처음 알게 됐으면, 고른 평형만 보이는 주소로 다시 연다
+        if (naverOpen && naverOpen.id === cid && !naverOpen.withPy && Naver.pyeongNumbers(it0.ptypes, it0.pys).length) {
+          openItemNaver(it0);
+        }
+      } else sessionPtypes[cid] = (sessionPtypes[cid] || []).concat(types);
+    }
     const deals = Naver.extractDeals(j, url);
     if (deals.length) {
       const it = items.find(x => x.id === cid);
@@ -154,6 +185,7 @@
     if (arts) { it.arts = arts.slice(0, MAX_ARTS); it.at = Date.now(); it.src = '네이버 화면'; record(it); }
     if (sessionDeals[id]) { mergeDeals(it, sessionDeals[id]); delete sessionDeals[id]; }
     if (sessionTax[id]) { mergeTax(it, sessionTax[id]); delete sessionTax[id]; }
+    if (sessionPtypes[id]) { mergePtypes(it, sessionPtypes[id]); delete sessionPtypes[id]; }
     items.unshift(it); save(); render();
     if (!arts) refresh(it);
   }
@@ -331,7 +363,7 @@
     }
     const b = e.target.closest('[data-a]'); if (!b) return;
     if (b.dataset.a === 'go') refresh(it);
-    if (b.dataset.a === 'nv') openNaver(naverUrl(it.id), it.id, it.pys);
+    if (b.dataset.a === 'nv') openItemNaver(it);
     if (b.dataset.a === 'gr') openGraph(it);
     if (b.dataset.a === 'del') {
       if (b.dataset.sure) { items = items.filter(x => x !== it); save(); closeDetail(); render(); }
@@ -423,7 +455,7 @@
   $('#gClose').addEventListener('click', closeGraph);
   $('#gPys').addEventListener('click', e => { const c = e.target.closest('[data-gp]'); if (c) { gPy = +c.dataset.gp; drawGraph(); } });
   $('#gTrades').addEventListener('click', e => { const c = e.target.closest('[data-gt]'); if (c) { gTrade = c.dataset.gt; drawGraph(); } });
-  $('#gNaver').addEventListener('click', () => { const it = items.find(x => x.id === graphId); if (it) openNaver(naverUrl(it.id), it.id, it.pys); });
+  $('#gNaver').addEventListener('click', () => { const it = items.find(x => x.id === graphId); if (it) openItemNaver(it); });
   window.addEventListener('resize', () => { if (graphId) drawGraph(); });
 
   renderForm();

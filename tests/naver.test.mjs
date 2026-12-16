@@ -138,3 +138,16 @@ test('네이버 공시가격·보유세 값 읽기', () => {
   assert.deepEqual([t[1].prop, t[1].jong, t[1].total, t[1].ex], [406, 125, 531, 84.9]);
   assert.equal(N.extractTax({ list: [{ articleNo: 1, dealPrice: 5 }] }).length, 0);
 });
+
+test('평형 번호', () => {
+  const t = N.extractPyeongTypes({ result: [
+    { pyeongTypeNumber: 1, pyeongName: '79A', spaceInfo: { supplySpace: 79.3, exclusiveSpace: 59.9 } },
+    { pyeongTypeNumber: 2, pyeongName: '84B', exclusiveArea: 84.9, supplyArea: 112 },
+    { pyeongTypeNumber: 3, exclusiveArea: 84.7, supplyArea: 109 },
+    { pyeongTypeNumber: 4, exclusiveArea: 119.9 },
+  ] });
+  assert.equal(t.length, 4);
+  assert.deepEqual(N.pyeongNumbers(t, [33]), [2, 3]);
+  assert.deepEqual(N.pyeongNumbers(t, [25, 33]), [1, 2, 3]);
+  assert.deepEqual(N.pyeongNumbers(t, [30]), []);
+});

@@ -246,6 +246,31 @@
     return { py, price: m, n: use.length, midOnly: mid.length > 0, gongsi, tax: holdingTax(gongsi, oneHouse) };
   }
 
+  // ---- 단지의 평형 번호 (네이버 주소 articlePyeongTypeNumbers 에 쓰는 값) ----
+  const PNO = /^(pyeongTypeNumber|pyeongTypeNo|pyeongNo|pyeongTypeSeq|ptpNo|ptpNum)$/i;
+  function extractPyeongTypes(json) {
+    const out = new Map();
+    (function walk(v, d) {
+      if (d > 9 || !v || typeof v !== 'object') return;
+      if (Array.isArray(v)) { for (const x of v) walk(x, d + 1); return; }
+      for (const k in v) {
+        if (!PNO.test(k)) continue;
+        const no = parseInt(v[k], 10);
+        if (!(no > 0)) continue;
+        const f = Object.assign({}, v, v.spaceInfo || {}, v.areaInfo || {});
+        const ex = num(pick(f, EX)), sup = num(pick(f, SUP));
+        if ((isFinite(ex) || isFinite(sup)) && !out.has(no)) out.set(no, { no, ex: isFinite(ex) ? ex : null, sup: isFinite(sup) ? sup : null });
+      }
+      for (const k in v) walk(v[k], d + 1);
+    })(json, 0);
+    return [...out.values()];
+  }
+
+  // 고른 평형에 해당하는 평형 번호들
+  function pyeongNumbers(types, pys) {
+    return (types || []).filter(t => pys.includes(bandOf({ ex: t.ex, sup: t.sup }))).map(t => t.no).sort((a, b) => a - b);
+  }
+
   // ---- 네이버가 보여주는 공시가격·보유세 ----
   // 돈 글자 → 만원.  "17억 2,500만원", "406만원", "4,060,000원", 172500(만원), 1725000000(원)
   function money(v, isTax) {
@@ -297,7 +322,7 @@
     return String(t || '').split(/\s[:|\-–]\s/)[0].replace(/\s*-?\s*네이버.*$/, '').trim();
   }
 
-  const api = { money, extractTax, PYS, findComplexId, parsePrice, fmt, extract, extractDeals, median, snapshot, hasMore, bandOf, summarize, cleanTitle, holdingTax, midFloorTax, REAL_RATIO };
+  const api = { extractPyeongTypes, pyeongNumbers, money, extractTax, PYS, findComplexId, parsePrice, fmt, extract, extractDeals, median, snapshot, hasMore, bandOf, summarize, cleanTitle, holdingTax, midFloorTax, REAL_RATIO };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Naver = api;
 })(this);

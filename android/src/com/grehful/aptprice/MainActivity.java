@@ -216,8 +216,8 @@ public class MainActivity extends Activity {
 
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
-                WebResourceResponse doc = injectIntoDocument(req);
-                return doc != null ? doc : proxyArticleApi(req);
+                // 화면 문서에만 앱 스크립트를 넣는다. 나머지 요청은 WebView가 직접 받아야 빠르다.
+                return injectIntoDocument(req);
             }
 
             @Override
