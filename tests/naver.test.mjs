@@ -46,6 +46,10 @@ test('유사평형 묶음과 요약', () => {
   assert.equal(N.bandOf({ ex: 74 }), 30);
   assert.equal(N.bandOf({ ex: 84.9 }), 33);
   assert.equal(N.bandOf({ ex: 114 }), null);
+  assert.equal(N.bandOf({ ex: 52 }), null);
+  assert.equal(N.bandOf({ ex: 55 }), 25);
+  assert.equal(N.bandOf({ ex: 90 }), 33);
+  assert.equal(N.bandOf({ ex: 95 }), null);
   assert.equal(N.bandOf({ ex: null, sup: 109 }), 33);
   const arts = [
     { trade: '매매', price: 250000, ex: 84.8 }, { trade: '매매', price: 265000, ex: 84.9 },

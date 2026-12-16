@@ -32,7 +32,7 @@
       return 0;
     };
     var bandOf = function (ex, sup) {
-      if (ex > 0) return ex >= 50 && ex < 66 ? 25 : ex >= 66 && ex < 80 ? 30 : ex >= 80 && ex <= 100 ? 33 : 0;
+      if (ex > 0) return ex >= 55 && ex < 66 ? 25 : ex >= 66 && ex < 80 ? 30 : ex >= 80 && ex <= 90 ? 33 : 0;
       var p = sup / 3.3058;
       return p >= 22.5 && p < 27.5 ? 25 : p >= 27.5 && p < 31.5 ? 30 : p >= 31.5 && p < 36 ? 33 : 0;
     };
@@ -216,7 +216,7 @@
   if (window.__aptFilter) { window.__aptFilter.run(); return; }
 
   var TRADE_RE = /(매매|전세|월세)\s*\d/g;
-  var bandEx = function (ex) { return ex >= 50 && ex < 66 ? 25 : ex >= 66 && ex < 80 ? 30 : ex >= 80 && ex <= 100 ? 33 : null; };
+  var bandEx = function (ex) { return ex >= 55 && ex < 66 ? 25 : ex >= 66 && ex < 80 ? 30 : ex >= 80 && ex <= 90 ? 33 : null; };
   var bandPy = function (p) { return p >= 22.5 && p < 27.5 ? 25 : p >= 27.5 && p < 31.5 ? 30 : p >= 31.5 && p < 36 ? 33 : null; };
   // 카드 글자에서 평형 묶음 찾기. 모르면 undefined
   var bandOfText = function (x) {

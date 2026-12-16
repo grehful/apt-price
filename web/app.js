@@ -210,7 +210,7 @@
     if (!items.length) {
       L.innerHTML = '<div class="empty">아직 단지가 없어요.<br>단지명과 평형을 고르고 추가해 보세요.</div>';
     } else {
-      L.innerHTML = `<table class="sum"><thead><tr><th>단지</th><th>매매 호가</th><th>전세 호가</th><th>보유세</th><th></th></tr></thead><tbody>${items.map(it => {
+      L.innerHTML = `<table class="sum"><thead><tr><th>단지</th><th>매매 호가</th><th>전세 호가</th><th>보유세</th></tr></thead><tbody>${items.map(it => {
         const py = Math.max(...it.pys);
         const r = it.arts ? Naver.summarize(it.arts, [py])[0] : null;
         const b = busy[it.id];
@@ -219,7 +219,7 @@
         const tr = b ? null : taxRow(it, py);
         const tax = b ? '' : tr && tr.total != null ? esc(Naver.fmt(tr.total)) : '<i>-</i>';
         const sub = `${py}평형${it.pys.length > 1 ? ' 외' : ''}${it.at ? ' · ' + esc(when(it.at).split(' ')[0]) : it.err ? ' · 시세 없음' : ''}`;
-        return `<tr data-id="${esc(it.id)}"><td><b class="nm">${esc(it.name)}</b><i>${sub}</i></td><td>${sale}</td><td>${jeon}</td><td>${tax}</td><td class="chev">›</td></tr>`;
+        return `<tr data-id="${esc(it.id)}"><td><b class="nm">${esc(it.name)}</b><i>${sub}</i></td><td>${sale}</td><td>${jeon}</td><td>${tax}</td></tr>`;
       }).join('')}</tbody></table>`;
     }
     renderDetail();

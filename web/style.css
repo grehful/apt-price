@@ -70,9 +70,10 @@ td i{font-style:normal;color:var(--mute);font-size:12px;margin-left:2px}
 .glist .row i{font-style:normal;color:var(--mute);font-size:13px;margin-left:auto}
 table.sum{background:var(--panel);border:1px solid var(--line);border-radius:14px;border-collapse:separate;border-spacing:0;overflow:hidden;margin:0;table-layout:fixed}
 table.sum th{padding:10px 8px}
-table.sum{font-size:14px}table.sum th:nth-child(1){width:29%}table.sum th:nth-child(2){width:28%}table.sum th:nth-child(5){width:16px}
+table.sum{font-size:14px}table.sum th:nth-child(1){width:28%}table.sum th:nth-child(2){width:29%}table.sum th:nth-child(3){width:20%}
 table.sum td:nth-child(n+2){white-space:nowrap}
-table.sum th,table.sum td{padding-left:6px;padding-right:4px}
+table.sum th,table.sum td{padding-left:6px;padding-right:6px}
+table.sum th:nth-child(4),table.sum td:nth-child(4){text-align:right;padding-right:12px}
 table.sum td{padding:12px 8px;vertical-align:middle;cursor:pointer}
 table.sum tbody tr:last-child td{border-bottom:0}
 table.sum tbody tr:active td{background:var(--bg)}

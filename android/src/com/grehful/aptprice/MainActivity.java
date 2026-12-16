@@ -421,9 +421,9 @@ public class MainActivity extends Activity {
 
     private static int band(double ex, double sup) {
         if (ex > 0) {
-            if (ex >= 50 && ex < 66) return 25;
+            if (ex >= 55 && ex < 66) return 25;
             if (ex >= 66 && ex < 80) return 30;
-            if (ex >= 80 && ex <= 100) return 33;
+            if (ex >= 80 && ex <= 90) return 33;
             return 0;
         }
         double p = sup / 3.3058;

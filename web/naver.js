@@ -100,9 +100,9 @@
   // 유사평형 묶음: 전용면적 기준 (없으면 공급면적 평수로)
   function bandOf(a) {
     if (a.ex != null) {
-      if (a.ex >= 50 && a.ex < 66) return 25;
+      if (a.ex >= 55 && a.ex < 66) return 25;
       if (a.ex >= 66 && a.ex < 80) return 30;
-      if (a.ex >= 80 && a.ex <= 100) return 33;
+      if (a.ex >= 80 && a.ex <= 90) return 33;
       return null;
     }
     const p = a.sup / 3.3058;
