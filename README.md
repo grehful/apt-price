@@ -10,7 +10,7 @@
 
 ## 설치
 
-1. GitHub의 **Actions → Android APK** → 가장 최근 실행 → `apt-price-apk` 받기 (zip 안의 APK)
+1. 휴대폰에서 https://github.com/grehful/apt-price/releases/latest/download/apt-price.apk 열기 (바로 다운로드)
 2. 휴대폰에서 APK 설치 ("출처를 알 수 없는 앱" 허용 필요)
 
 ## 직접 빌드 (Ubuntu)

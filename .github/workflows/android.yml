@@ -5,6 +5,9 @@ on:
     branches: ["**"]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-24.04
@@ -22,3 +25,10 @@ jobs:
         with:
           name: apt-price-apk
           path: android/build/apt-price.apk
+      - name: Publish to release (바로 받기 링크)
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view latest >/dev/null 2>&1 || gh release create latest --title "최신 APK" --notes "main 브랜치 최신 빌드" --latest
+          gh release upload latest android/build/apt-price.apk --clobber
