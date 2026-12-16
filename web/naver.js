@@ -102,8 +102,8 @@
       return {
         py,
         areas: areas.length ? '전용 ' + areas.join('·') + '㎡' : '',
-        sale: { range: range(sale), n: sale.length },
-        jeonse: { range: range(jeonse), n: jeonse.length },
+        sale: { range: range(sale), n: sale.length, lo: sale.length ? Math.min(...sale) : null, hi: sale.length ? Math.max(...sale) : null },
+        jeonse: { range: range(jeonse), n: jeonse.length, lo: jeonse.length ? Math.min(...jeonse) : null, hi: jeonse.length ? Math.max(...jeonse) : null },
       };
     });
   }

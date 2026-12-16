@@ -1,6 +1,7 @@
 // 앱 안 네이버 화면에 넣는 스크립트.
 // 1) 화면이 불러오는 매물 목록(JSON)을 앱에 복사한다 → 앱 시세표에 반영
-// 2) '매물' 탭, 고른 평형(window.__aptPys), '유사평형' 묶기를 자동으로 선택해 본다
+// 2) '매물' 탭, '유사면적/유사평형 묶기'를 자동으로 선택해 보고,
+// 3) 매물 카드마다 거래유형·면적을 읽어 매매 + 고른 평형(유사면적 묶음)만 보이게 한다
 (function () {
   if (!window.__aptHooked) {
     window.__aptHooked = true;
@@ -56,7 +57,7 @@
         if (tab) { if (!isOn(tab)) tab.click(); done.tab = true; }
       }
       if (!done.sim) {
-        var s = els.filter(function (e) { var x = text(e); return x.length < 14 && x.indexOf('유사평형') >= 0; })[0];
+        var s = els.filter(function (e) { var x = text(e); return x.length < 14 && /유사\s?(평형|면적)|면적\s?묶기|평형\s?묶기/.test(x); })[0];
         if (s) { if (!isOn(s)) s.click(); done.sim = true; }
       }
     }, 500);
@@ -112,9 +113,11 @@
     hidden = [];
     var cs = cards(), shown = 0, unknown = 0;
     for (var j = 0; j < cs.length; j++) {
-      var b = bandOfText(text(cs[j]));
-      if (b === undefined) { unknown++; continue; }
-      if (on && want.indexOf(b) < 0) { cs[j].style.setProperty('display', 'none', 'important'); hidden.push(cs[j]); }
+      var x = text(cs[j]);
+      var tr = (x.match(/(매매|전세|월세)\s*\d/) || [])[1];
+      var b = bandOfText(x);
+      if (b === undefined && tr === '매매') { unknown++; continue; }
+      if (on && (tr !== '매매' || want.indexOf(b) < 0)) { cs[j].style.setProperty('display', 'none', 'important'); hidden.push(cs[j]); }
       else shown++;
     }
     if (!document.body.contains(bar)) document.body.appendChild(bar);
@@ -122,7 +125,7 @@
     if (!cs.length) { bar.style.display = 'none'; return; }
     bar.style.display = '';
     bar.textContent = on
-      ? label + '만 보는 중 · ' + shown + '개 (' + hidden.length + '개 숨김) · 전체 보기'
+      ? '매매 · ' + label + '만 보는 중 · ' + shown + '개 (' + hidden.length + '개 숨김) · 전체 보기'
       : '전체 매물 보는 중 · ' + label + '만 보기';
   }
   bar.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); on = !on; run(); });

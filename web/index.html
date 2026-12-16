@@ -27,7 +27,12 @@
   <p class="note">가격은 네이버 부동산에 올라온 매물 호가 범위예요(실거래가 아님). 실거래가와 매물 상세는 ‘네이버에서 보기’로 확인하세요.</p>
 </div>
 
-<section id="graph" hidden>
+<section id="detail" class="panel" hidden>
+  <div class="gbar"><button id="dClose" class="gx" aria-label="목록으로">←</button><h2 id="dTitle"></h2></div>
+  <div class="gbody" id="dBody"></div>
+</section>
+
+<section id="graph" class="panel" hidden>
   <div class="gbar"><button id="gClose" class="gx" aria-label="닫기">←</button><h2 id="gTitle"></h2></div>
   <div class="gbody">
     <div class="chips" id="gPys"></div>

@@ -11,7 +11,7 @@
   const session = {}; // 네이버 화면을 열어 둔 동안 모은 매물 {id: Map}
   const sessionDeals = {}; // 아직 목록에 없는 단지의 실거래 {id: [...]}
   const DAY = 86400000;
-  const naverUrl = id => `${M}/complex/info/${id}?tradTpCd=A1:B1&ptpNo=&bildNo=&articleListYN=Y`;
+  const naverUrl = id => `${M}/complex/info/${id}?tradTpCd=A1&ptpNo=&bildNo=&articleListYN=Y`;
   const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
   // 호가 기록: 평형별 하루 1개 (같은 날은 덮어씀), 1년치만
@@ -153,34 +153,69 @@
 
   function renderForm() { $('#pyForm').innerHTML = chips(formPys, 'data-fp'); }
 
+  // 목록 한 줄에 쓸 짧은 가격 범위: "25~26.5억"
+  function shortRange(x) {
+    if (!x.n) return '-';
+    if (x.lo === x.hi) return Naver.fmt(x.lo);
+    if (x.lo >= 10000) return (Math.round(x.lo / 100) / 100) + '~' + Naver.fmt(x.hi);
+    return Naver.fmt(x.lo) + '~' + Naver.fmt(x.hi);
+  }
+
+  // ---- 첫 화면: 단지마다 한 줄 ----
   function render() {
     $('#cnt').textContent = items.length ? `${items.length}개 단지` : '';
-    $('#all').hidden = items.length < 2;
+    $('#all').hidden = items.length < 1;
     const L = $('#list');
     if (!items.length) {
       L.innerHTML = '<div class="empty">아직 단지가 없어요.<br>단지명과 평형을 고르고 추가해 보세요.</div>';
-      return;
+    } else {
+      L.innerHTML = `<table class="sum"><thead><tr><th>단지</th><th>매매 호가</th><th>전세 호가</th><th></th></tr></thead><tbody>${items.map(it => {
+        const py = Math.max(...it.pys);
+        const r = it.arts ? Naver.summarize(it.arts, [py])[0] : null;
+        const b = busy[it.id];
+        const sale = b ? '<span class="spin"></span>' : r ? `<b>${esc(shortRange(r.sale))}</b>` : '<i>-</i>';
+        const jeon = b ? '' : r ? esc(shortRange(r.jeonse)) : '<i>-</i>';
+        const sub = `${py}평형${it.pys.length > 1 ? ' 외' : ''}${it.at ? ' · ' + esc(when(it.at).split(' ')[0]) : it.err ? ' · 시세 없음' : ''}`;
+        return `<tr data-id="${esc(it.id)}"><td><b class="nm">${esc(it.name)}</b><i>${sub}</i></td><td>${sale}</td><td>${jeon}</td><td class="chev">›</td></tr>`;
+      }).join('')}</tbody></table>`;
     }
-    L.innerHTML = items.map(it => {
-      const b = busy[it.id];
-      let body = '';
-      if (b) body = '<div class="st"><span class="spin"></span>네이버 부동산에서 불러오는 중…</div>';
-      else if (it.err) body = `<div class="st err">${esc(it.err)}</div>`;
-      if (it.arts && !b) {
-        const rows = Naver.summarize(it.arts, it.pys);
-        body += `<table><thead><tr><th>평형</th><th>매매 호가</th><th>전세 호가</th></tr></thead><tbody>${rows.map(r =>
-          `<tr><td><b>${r.py}평형</b>${r.areas ? `<br><i>${esc(r.areas)}</i>` : ''}</td>
-           <td><b>${esc(r.sale.range)}</b>${r.sale.n ? `<i>${r.sale.n}건</i>` : ''}</td>
-           <td>${esc(r.jeonse.range)}${r.jeonse.n ? `<i>${r.jeonse.n}건</i>` : ''}</td></tr>`).join('')}</tbody></table>`;
-        body += `<div class="st">${esc(when(it.at))} 기준 · ${esc(it.src || '')} · 매물 ${it.arts.length}건 중 고른 평형만</div>`;
-      }
-      return `<article class="card" data-id="${esc(it.id)}">
-        <div class="top"><div><h2>${esc(it.name)}</h2><small>단지번호 ${esc(it.id)}</small></div><button class="x" data-a="del" aria-label="삭제">×</button></div>
-        <div class="chips">${chips(it.pys, 'data-cp')}</div>
-        ${body}
-        <div class="acts"><button class="go" data-a="go" ${b ? 'disabled' : ''}>${it.arts ? '새로고침' : '시세 불러오기'}</button><button class="nv" data-a="nv">네이버에서 보기</button><button class="gr" data-a="gr">그래프로 보기</button></div>
-      </article>`;
-    }).join('');
+    renderDetail();
+  }
+
+  // ---- 상세 화면 ----
+  let detailId = null;
+  function openDetail(id) {
+    detailId = id;
+    $('#detail').hidden = false;
+    document.body.style.overflow = 'hidden';
+    $('#detail').scrollTop = 0;
+    renderDetail();
+  }
+  function closeDetail() { detailId = null; $('#detail').hidden = true; document.body.style.overflow = ''; }
+
+  function renderDetail() {
+    if (!detailId) return;
+    const it = items.find(x => x.id === detailId);
+    if (!it) { closeDetail(); return; }
+    $('#dTitle').textContent = it.name;
+    const b = busy[it.id];
+    let body = '';
+    if (b) body = '<div class="st"><span class="spin"></span>네이버 부동산에서 불러오는 중…</div>';
+    else if (it.err) body = `<div class="st err">${esc(it.err)}</div>`;
+    if (it.arts && !b) {
+      const rows = Naver.summarize(it.arts, it.pys);
+      body += `<table><thead><tr><th>평형</th><th>매매 호가</th><th>전세 호가</th></tr></thead><tbody>${rows.map(r =>
+        `<tr><td><b>${r.py}평형</b>${r.areas ? `<br><i>${esc(r.areas)}</i>` : ''}</td>
+         <td><b>${esc(r.sale.range)}</b>${r.sale.n ? `<i>${r.sale.n}건</i>` : ''}</td>
+         <td>${esc(r.jeonse.range)}${r.jeonse.n ? `<i>${r.jeonse.n}건</i>` : ''}</td></tr>`).join('')}</tbody></table>`;
+      body += `<div class="st">${esc(when(it.at))} 기준 · ${esc(it.src || '')} · 매물 ${it.arts.length}건 중 고른 평형만</div>`;
+    }
+    $('#dBody').innerHTML = `<article class="card" data-id="${esc(it.id)}">
+      <div class="top"><div><small>단지번호 ${esc(it.id)} · 평형을 눌러 바꿀 수 있어요</small></div><button class="x" data-a="del" aria-label="삭제">×</button></div>
+      <div class="chips">${chips(it.pys, 'data-cp')}</div>
+      ${body}
+      <div class="acts"><button class="go" data-a="go" ${b ? 'disabled' : ''}>${it.arts ? '새로고침' : '시세 불러오기'}</button><button class="nv" data-a="nv">네이버에서 보기</button><button class="gr" data-a="gr">그래프로 보기</button></div>
+    </article>`;
   }
 
   $('#pyForm').addEventListener('click', e => {
@@ -207,8 +242,11 @@
   $('#browse').addEventListener('click', () => openNaver(M + '/', '', formPys));
   $('#all').addEventListener('click', refreshAll);
   $('#list').addEventListener('click', e => {
-    const card = e.target.closest('.card'); if (!card) return;
-    const it = items.find(x => x.id === card.dataset.id); if (!it) return;
+    const tr = e.target.closest('tr[data-id]'); if (tr) openDetail(tr.dataset.id);
+  });
+  $('#dClose').addEventListener('click', closeDetail);
+  $('#dBody').addEventListener('click', e => {
+    const it = items.find(x => x.id === detailId); if (!it) return;
     const c = e.target.closest('[data-cp]');
     if (c) {
       const p = +c.dataset.cp;
@@ -221,8 +259,8 @@
     if (b.dataset.a === 'nv') openNaver(naverUrl(it.id), it.id, it.pys);
     if (b.dataset.a === 'gr') openGraph(it);
     if (b.dataset.a === 'del') {
-      if (b.dataset.sure) { items = items.filter(x => x !== it); save(); render(); }
-      else { b.dataset.sure = 1; b.textContent = '삭제?'; b.style.fontSize = '14px'; b.style.color = 'var(--acc)'; setTimeout(render, 3000); }
+      if (b.dataset.sure) { items = items.filter(x => x !== it); save(); closeDetail(); render(); }
+      else { b.dataset.sure = 1; b.textContent = '삭제?'; b.style.fontSize = '14px'; b.style.color = 'var(--acc)'; setTimeout(renderDetail, 3000); }
     }
   });
 
@@ -237,8 +275,8 @@
     document.body.style.overflow = 'hidden';
     drawGraph();
   }
-  function closeGraph() { graphId = null; $('#graph').hidden = true; document.body.style.overflow = ''; }
-  window.__back = () => { if (graphId) { closeGraph(); return true; } return false; };
+  function closeGraph() { graphId = null; $('#graph').hidden = true; if (!detailId) document.body.style.overflow = ''; }
+  window.__back = () => { if (graphId) { closeGraph(); return true; } if (detailId) { closeDetail(); return true; } return false; };
 
   function dealsFor(it, py, trade) {
     return (it.deals || []).filter(x => x.trade === trade && (Naver.bandOf(x) === py ||
