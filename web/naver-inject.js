@@ -35,36 +35,101 @@
     };
   }
 
-  // ---- 평형 / 유사평형 자동 선택 ----
+  // ---- '매물' 탭 / '유사평형' 자동 선택 ----
   var pys = window.__aptPys || [];
-  if (window.__aptAutoFor === location.href) return;
-  window.__aptAutoFor = location.href;
-
-  var isOn = function (e) {
-    var inp = e.querySelector && e.querySelector('input[type=checkbox],input[type=radio]');
-    if (inp) return inp.checked;
-    var a = function (n) { return e.getAttribute && e.getAttribute(n) === 'true'; };
-    return a('aria-checked') || a('aria-pressed') || a('aria-selected') || /(^|[\s_-])(on|is-?active|active|selected|checked)($|[\s_-])/i.test(e.className || '');
-  };
   var text = function (e) { return (e.textContent || '').replace(/\s+/g, ' ').trim(); };
-  var pyRe = new RegExp('^(' + pys.join('|') + ')(평형?|[A-Z]{1,2})?$');
-  var done = { tab: false, sim: false, py: false }, tries = 0;
+  if (window.__aptAutoFor !== location.href) {
+    window.__aptAutoFor = location.href;
+    var isOn = function (e) {
+      var inp = e.querySelector && e.querySelector('input[type=checkbox],input[type=radio]');
+      if (inp) return inp.checked;
+      var a = function (n) { return e.getAttribute && e.getAttribute(n) === 'true'; };
+      return a('aria-checked') || a('aria-pressed') || a('aria-selected') || /(^|[\s_-])(on|is-?active|active|selected|checked)($|[\s_-])/i.test(e.className || '');
+    };
+    var done = { tab: false, sim: false }, tries = 0;
+    var t = setInterval(function () {
+      tries++;
+      if (tries > 24 || (done.tab && done.sim)) { clearInterval(t); return; }
+      var els = [].slice.call(document.querySelectorAll('button,a,label,li,[role=tab],[role=button],[role=checkbox],[role=switch]'));
+      if (!done.tab) {
+        var tab = els.filter(function (e) { return /^매물(\s?\d[\d,]*(개|건)?)?$/.test(text(e)); })[0];
+        if (tab) { if (!isOn(tab)) tab.click(); done.tab = true; }
+      }
+      if (!done.sim) {
+        var s = els.filter(function (e) { var x = text(e); return x.length < 14 && x.indexOf('유사평형') >= 0; })[0];
+        if (s) { if (!isOn(s)) s.click(); done.sim = true; }
+      }
+    }, 500);
+  }
 
-  var t = setInterval(function () {
-    tries++;
-    if (tries > 24 || (done.tab && done.sim && done.py)) { clearInterval(t); return; }
-    var els = [].slice.call(document.querySelectorAll('button,a,label,li,[role=tab],[role=button],[role=checkbox],[role=switch],[role=option]'));
-    if (!done.tab) {
-      var tab = els.filter(function (e) { return /^매물(\s?\d[\d,]*(개|건)?)?$/.test(text(e)); })[0];
-      if (tab) { if (!isOn(tab)) tab.click(); done.tab = true; }
+  // ---- 고른 평형 매물만 보이기: 화면의 매물 카드마다 면적을 읽어서 다른 평형은 숨긴다 ----
+  window.__aptPysNow = pys;
+  if (!pys.length) { window.__aptFilter && window.__aptFilter.off(); return; }
+  if (window.__aptFilter) { window.__aptFilter.run(); return; }
+
+  var TRADE_RE = /(매매|전세|월세)\s*\d/g;
+  var bandEx = function (ex) { return ex >= 50 && ex < 66 ? 25 : ex >= 66 && ex < 80 ? 30 : ex >= 80 && ex <= 100 ? 33 : null; };
+  var bandPy = function (p) { return p >= 22.5 && p < 27.5 ? 25 : p >= 27.5 && p < 31.5 ? 30 : p >= 31.5 && p < 36 ? 33 : null; };
+  // 카드 글자에서 평형 묶음 찾기. 모르면 undefined
+  var bandOfText = function (x) {
+    var m = x.match(/([\d.]+)\s*[A-Z]?\s*\/\s*([\d.]+)\s*[A-Z]?\s*(㎡|m²|m2)/);
+    if (m) return bandEx(parseFloat(m[2]));
+    m = x.match(/전용\s*(면적)?\s*([\d.]+)/);
+    if (m) return bandEx(parseFloat(m[2]));
+    m = x.match(/(^|[^\d])(\d{2})\s*평/);
+    if (m) return bandPy(parseInt(m[2], 10));
+    m = x.match(/([\d.]+)\s*[A-Z]{0,2}\s*(㎡|m²|m2)/);
+    if (m) { var n = parseFloat(m[1]); return n > 100 ? bandPy(n / 3.3058) : bandEx(n); }
+    return undefined;
+  };
+  var count = function (x) { var m = x.match(TRADE_RE); return m ? m.length : 0; };
+
+  var bar = document.createElement('div');
+  bar.setAttribute('style', 'position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:2147483647;' +
+    'background:#c8371e;color:#fff;font:600 14px/1.2 sans-serif;padding:11px 16px;border-radius:999px;' +
+    'box-shadow:0 4px 14px rgba(0,0,0,.25);white-space:nowrap;max-width:92vw;overflow:hidden;text-overflow:ellipsis');
+  var on = true, hidden = [], timer = null;
+
+  function cards() {
+    var out = [], seen = new Set();
+    var all = document.body ? document.body.querySelectorAll('li,div,a,article') : [];
+    for (var i = 0; i < all.length; i++) {
+      var e = all[i];
+      if (e === bar || bar.contains(e)) continue;
+      var x = text(e);
+      if (x.length > 600 || count(x) !== 1 || !/(㎡|m²|m2|평)/.test(x)) continue;
+      // 부모도 매물 1개짜리면 부모가 카드
+      var p = e.parentElement;
+      if (p && p !== document.body && text(p).length <= 600 && count(text(p)) === 1) continue;
+      if (!seen.has(e)) { seen.add(e); out.push(e); }
     }
-    if (!done.sim) {
-      var s = els.filter(function (e) { var x = text(e); return x.length < 14 && x.indexOf('유사평형') >= 0; })[0];
-      if (s) { if (!isOn(s)) s.click(); done.sim = true; }
+    return out;
+  }
+
+  function run() {
+    var want = window.__aptPysNow || [];
+    for (var i = 0; i < hidden.length; i++) hidden[i].style.removeProperty('display');
+    hidden = [];
+    var cs = cards(), shown = 0, unknown = 0;
+    for (var j = 0; j < cs.length; j++) {
+      var b = bandOfText(text(cs[j]));
+      if (b === undefined) { unknown++; continue; }
+      if (on && want.indexOf(b) < 0) { cs[j].style.setProperty('display', 'none', 'important'); hidden.push(cs[j]); }
+      else shown++;
     }
-    if (!done.py && pys.length) {
-      var p = els.filter(function (e) { return pyRe.test(text(e)); })[0];
-      if (p) { if (!isOn(p)) p.click(); done.py = true; }
-    }
-  }, 500);
+    if (!document.body.contains(bar)) document.body.appendChild(bar);
+    var label = want.join('·') + '평형';
+    if (!cs.length) { bar.style.display = 'none'; return; }
+    bar.style.display = '';
+    bar.textContent = on
+      ? label + '만 보는 중 · ' + shown + '개 (' + hidden.length + '개 숨김) · 전체 보기'
+      : '전체 매물 보는 중 · ' + label + '만 보기';
+  }
+  bar.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); on = !on; run(); });
+  var schedule = function () { clearTimeout(timer); timer = setTimeout(run, 300); };
+  new MutationObserver(function (ms) {
+    for (var i = 0; i < ms.length; i++) if (ms[i].target !== bar && !bar.contains(ms[i].target)) { schedule(); return; }
+  }).observe(document.documentElement, { childList: true, subtree: true });
+  window.__aptFilter = { run: schedule, off: function () { on = false; run(); } };
+  schedule();
 })();
