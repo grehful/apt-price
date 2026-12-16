@@ -21,6 +21,7 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.ByteArrayInputStream;
@@ -56,6 +57,8 @@ public class MainActivity extends Activity {
     private TextView addBtn;
     private TextView titleView;
     private volatile String currentId;
+    private volatile int[] wantPys = new int[0];
+    private volatile boolean filterOn = true;
     private String pysJs = "[]";
     private String injectJs;
 
@@ -302,7 +305,10 @@ public class MainActivity extends Activity {
             String ct = c.getContentType();
             String mime = ct == null ? "application/json" : ct.split(";")[0].trim();
             if (mime.contains("json") || mime.startsWith("text/")) {
-                forwardCapture(url, new String(data, "UTF-8"));
+                String text = new String(data, "UTF-8");
+                forwardCapture(url, text);
+                byte[] filtered = filterForPage(text);
+                if (filtered != null) data = filtered;
             }
             String msg = c.getResponseMessage();
             return new WebResourceResponse(mime, "utf-8", code, (msg == null || msg.isEmpty()) ? "OK" : msg,
@@ -311,6 +317,129 @@ public class MainActivity extends Activity {
             return null;
         } finally {
             if (c != null) c.disconnect();
+        }
+    }
+
+    // ---- 네이버 화면에 넘기기 전에 매물 목록을 '매매 + 고른 평형(유사면적)'만 남긴다 ----
+    private static final String[] TT = {"tradTpNm", "tradeTypeName", "tradeTypeNm", "tradTpCd", "tradeTypeCode", "tradeType"};
+    private static final String[] EX = {"spc2", "area2", "exclusiveArea", "exclusiveSpace", "exclusiveSize"};
+    private static final String[] SUP = {"spc1", "area1", "supplyArea", "supplySpace", "supplySize"};
+    private int removedCount;
+
+    private static Object field(JSONObject o, String k) {
+        if (o.has(k) && !o.isNull(k)) return o.opt(k);
+        String[] subs = {"spaceInfo", "priceInfo", "areaInfo"};
+        for (String sk : subs) {
+            JSONObject so = o.optJSONObject(sk);
+            if (so != null && so.has(k) && !so.isNull(k)) return so.opt(k);
+        }
+        return null;
+    }
+
+    private static String tradeOf(JSONObject o) {
+        for (String k : TT) {
+            Object v = field(o, k);
+            if (v == null) continue;
+            String t = String.valueOf(v).trim();
+            if (t.equals("A1") || t.equals("DEAL") || t.equals("매매")) return "매매";
+            if (t.equals("B1") || t.equals("LEASE") || t.equals("전세")) return "전세";
+            if (t.equals("B2") || t.equals("RENT") || t.equals("월세")) return "월세";
+        }
+        return null;
+    }
+
+    private static double areaOf(JSONObject o, String[] keys) {
+        for (String k : keys) {
+            Object v = field(o, k);
+            if (v == null) continue;
+            String d = String.valueOf(v).replaceAll("[^0-9.]", "");
+            try {
+                double n = Double.parseDouble(d);
+                if (n > 0) return n;
+            } catch (Exception ignored) { }
+        }
+        return -1;
+    }
+
+    private static int band(double ex, double sup) {
+        if (ex > 0) {
+            if (ex >= 50 && ex < 66) return 25;
+            if (ex >= 66 && ex < 80) return 30;
+            if (ex >= 80 && ex <= 100) return 33;
+            return 0;
+        }
+        double p = sup / 3.3058;
+        if (p >= 22.5 && p < 27.5) return 25;
+        if (p >= 27.5 && p < 31.5) return 30;
+        if (p >= 31.5 && p < 36) return 33;
+        return 0;
+    }
+
+    /** 객체 안(조금 깊은 곳까지)에서 매물 하나를 찾는다. */
+    private static JSONObject findArticle(Object v, int depth) {
+        if (!(v instanceof JSONObject) || depth > 3) return null;
+        JSONObject o = (JSONObject) v;
+        if (tradeOf(o) != null && (areaOf(o, EX) > 0 || areaOf(o, SUP) > 0)) return o;
+        java.util.Iterator<String> it = o.keys();
+        while (it.hasNext()) {
+            JSONObject f = findArticle(o.opt(it.next()), depth + 1);
+            if (f != null) return f;
+        }
+        return null;
+    }
+
+    private boolean keep(JSONObject art) {
+        if (!"매매".equals(tradeOf(art))) return false;
+        int b = band(areaOf(art, EX), areaOf(art, SUP));
+        for (int p : wantPys) if (p == b) return true;
+        return false;
+    }
+
+    private Object filterJson(Object v, int depth) throws Exception {
+        if (depth > 10) return v;
+        if (v instanceof JSONArray) {
+            JSONArray a = (JSONArray) v, out = new JSONArray();
+            for (int i = 0; i < a.length(); i++) {
+                Object el = a.opt(i);
+                JSONObject art = findArticle(el, 0);
+                if (art != null) {
+                    if (keep(art)) out.put(el); else removedCount++;
+                } else {
+                    out.put(filterJson(el, depth + 1));
+                }
+            }
+            return out;
+        }
+        if (v instanceof JSONObject) {
+            JSONObject o = (JSONObject) v;
+            java.util.List<String> keys = new java.util.ArrayList<>();
+            java.util.Iterator<String> it = o.keys();
+            while (it.hasNext()) keys.add(it.next());
+            for (String k : keys) o.put(k, filterJson(o.opt(k), depth + 1));
+            return o;
+        }
+        return v;
+    }
+
+    /** 걸렀으면 새 내용, 거를 것이 없으면 null. */
+    private synchronized byte[] filterForPage(String body) {
+        if (wantPys.length == 0 || !filterOn) return null;
+        try {
+            String t = body.trim();
+            Object root = t.startsWith("[") ? new JSONArray(t) : new JSONObject(t);
+            removedCount = 0;
+            Object out = filterJson(root, 0);
+            if (removedCount == 0) return null;
+            final int n = removedCount;
+            naver.post(new Runnable() {
+                @Override public void run() {
+                    naver.evaluateJavascript("window.__aptNet=(window.__aptNet||0)+" + n
+                            + ";window.__aptFilter&&window.__aptFilter.run();", null);
+                }
+            });
+            return out.toString().getBytes("UTF-8");
+        } catch (Throwable e) {
+            return null;
         }
     }
 
@@ -330,6 +459,12 @@ public class MainActivity extends Activity {
         public void capture(String url, String body) {
             if (url != null && isNaver(url)) forwardCapture(url, body);
         }
+
+        @JavascriptInterface
+        public boolean filterOn() { return filterOn; }
+
+        @JavascriptInterface
+        public void setFilter(boolean on) { filterOn = on; }
     }
 
     private void updateAddButton(String url) {
@@ -353,6 +488,7 @@ public class MainActivity extends Activity {
     private void showOverlay(String url, String cid, String pys) {
         if (!isNaver(url)) return;
         currentId = (cid == null || cid.isEmpty()) ? null : cid;
+        filterOn = true;
         StringBuilder b = new StringBuilder("[");
         if (pys != null) {
             for (String p : pys.split(",")) {
@@ -363,6 +499,14 @@ public class MainActivity extends Activity {
             }
         }
         pysJs = b.append(']').toString();
+        try {
+            JSONArray arr = new JSONArray(pysJs);
+            int[] w = new int[arr.length()];
+            for (int i = 0; i < w.length; i++) w[i] = arr.getInt(i);
+            wantPys = w;
+        } catch (Exception e) {
+            wantPys = new int[0];
+        }
         titleView.setText("네이버 부동산");
         updateAddButton(url);
         overlay.setVisibility(View.VISIBLE);

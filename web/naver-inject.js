@@ -89,7 +89,7 @@
   bar.setAttribute('style', 'position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:2147483647;' +
     'background:#c8371e;color:#fff;font:600 14px/1.2 sans-serif;padding:11px 16px;border-radius:999px;' +
     'box-shadow:0 4px 14px rgba(0,0,0,.25);white-space:nowrap;max-width:92vw;overflow:hidden;text-overflow:ellipsis');
-  var on = true, hidden = [], timer = null;
+  var on = !(window.LandSpy && window.LandSpy.filterOn && !window.LandSpy.filterOn()), hidden = [], timer = null;
 
   function cards() {
     var out = [], seen = new Set();
@@ -122,13 +122,23 @@
     }
     if (!document.body.contains(bar)) document.body.appendChild(bar);
     var label = want.join('·') + '평형';
-    if (!cs.length) { bar.style.display = 'none'; return; }
+    var net = window.__aptNet || 0;
     bar.style.display = '';
+    if (!cs.length) {
+      if (!net && on) { bar.style.display = 'none'; return; }
+      bar.textContent = on ? '매매 · ' + label + '만 보는 중 (' + net + '개 숨김) · 전체 보기' : '전체 매물 보는 중 · ' + label + '만 보기';
+      return;
+    }
     bar.textContent = on
-      ? '매매 · ' + label + '만 보는 중 · ' + shown + '개 (' + hidden.length + '개 숨김) · 전체 보기'
+      ? '매매 · ' + label + '만 보는 중 · ' + shown + '개 (' + (hidden.length + net) + '개 숨김) · 전체 보기'
       : '전체 매물 보는 중 · ' + label + '만 보기';
   }
-  bar.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); on = !on; run(); });
+  bar.addEventListener('click', function (e) {
+    e.preventDefault(); e.stopPropagation(); on = !on;
+    // 목록 데이터 단계에서 거른 것도 함께 켜고 끄려면 다시 불러와야 한다
+    if (window.LandSpy && window.LandSpy.setFilter) { window.LandSpy.setFilter(on); window.__aptNet = 0; location.reload(); return; }
+    run();
+  });
   var schedule = function () { clearTimeout(timer); timer = setTimeout(run, 300); };
   new MutationObserver(function (ms) {
     for (var i = 0; i < ms.length; i++) if (ms[i].target !== bar && !bar.contains(ms[i].target)) { schedule(); return; }
