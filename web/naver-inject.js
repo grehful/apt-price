@@ -15,26 +15,126 @@
     };
     var abs = function (u) { try { return new URL(u, location.href).href; } catch (e) { return String(u); } };
 
+    // ---- 매물 목록 데이터에서 '매매 + 고른 평형(유사면적)'만 남기기 ----
+    var TT = ['tradTpNm', 'tradeTypeName', 'tradeTypeNm', 'tradTpCd', 'tradeTypeCode', 'tradeType'];
+    var EX = ['spc2', 'area2', 'exclusiveArea', 'exclusiveSpace', 'exclusiveSize'];
+    var SUP = ['spc1', 'area1', 'supplyArea', 'supplySpace', 'supplySize'];
+    var TMAP = { A1: '매매', B1: '전세', B2: '월세', DEAL: '매매', LEASE: '전세', RENT: '월세', '매매': '매매', '전세': '전세', '월세': '월세' };
+    var fld = function (o, k) {
+      if (o[k] != null && o[k] !== '') return o[k];
+      var subs = ['spaceInfo', 'priceInfo', 'areaInfo'];
+      for (var i = 0; i < subs.length; i++) { var so = o[subs[i]]; if (so && typeof so === 'object' && so[k] != null && so[k] !== '') return so[k]; }
+      return null;
+    };
+    var tradeOf = function (o) { for (var i = 0; i < TT.length; i++) { var v = fld(o, TT[i]); if (v != null && TMAP[String(v)]) return TMAP[String(v)]; } return null; };
+    var areaOfObj = function (o, keys) {
+      for (var i = 0; i < keys.length; i++) { var v = fld(o, keys[i]); if (v == null) continue; var n = parseFloat(String(v).replace(/[^\d.]/g, '')); if (n > 0) return n; }
+      return 0;
+    };
+    var bandOf = function (ex, sup) {
+      if (ex > 0) return ex >= 50 && ex < 66 ? 25 : ex >= 66 && ex < 80 ? 30 : ex >= 80 && ex <= 100 ? 33 : 0;
+      var p = sup / 3.3058;
+      return p >= 22.5 && p < 27.5 ? 25 : p >= 27.5 && p < 31.5 ? 30 : p >= 31.5 && p < 36 ? 33 : 0;
+    };
+    var findArt = function (v, d) {
+      if (!v || typeof v !== 'object' || Array.isArray(v) || d > 3) return null;
+      if (tradeOf(v) && (areaOfObj(v, EX) || areaOfObj(v, SUP))) return v;
+      for (var k in v) { var r = findArt(v[k], d + 1); if (r) return r; }
+      return null;
+    };
+    var removed = 0;
+    var keep = function (a) {
+      if (tradeOf(a) !== '매매') return false;
+      return (window.__aptPys || []).indexOf(bandOf(areaOfObj(a, EX), areaOfObj(a, SUP))) >= 0;
+    };
+    var filt = function (v, d) {
+      if (d > 10) return v;
+      if (Array.isArray(v)) {
+        var out = [];
+        for (var i = 0; i < v.length; i++) {
+          var a = findArt(v[i], 0);
+          if (a) { if (keep(a)) out.push(v[i]); else removed++; }
+          else out.push(filt(v[i], d + 1));
+        }
+        return out;
+      }
+      if (v && typeof v === 'object') for (var k in v) v[k] = filt(v[k], d + 1);
+      return v;
+    };
+    var active = function () {
+      if (!(window.__aptPys || []).length) return false;
+      try { return !(window.LandSpy && window.LandSpy.filterOn && !window.LandSpy.filterOn()); } catch (e) { return true; }
+    };
+    var filterText = function (u, t) {
+      if (!/article/i.test(u) || !active() || typeof t !== 'string' || !/^\s*[\[{]/.test(t)) return t;
+      try {
+        removed = 0;
+        var o = filt(JSON.parse(t), 0);
+        if (!removed) return t;
+        window.__aptNet = (window.__aptNet || 0) + removed;
+        if (window.__aptFilter) window.__aptFilter.run();
+        return JSON.stringify(o);
+      } catch (e) { return t; }
+    };
+    window.__aptFilterText = filterText;
+
     var of = window.fetch;
     if (of) {
       window.fetch = function (input, init) {
         var u = abs((input && input.url) || input);
         return of.apply(this, arguments).then(function (r) {
-          try { r.clone().text().then(function (t) { send(u, t); }, function () {}); } catch (e) {}
-          return r;
+          if (!want.test(u)) return r;
+          return r.clone().text().then(function (t) {
+            send(u, t);
+            var ft = filterText(u, t);
+            if (ft === t) return r;
+            var nr = new Response(ft, { status: r.status, statusText: r.statusText, headers: r.headers });
+            try { Object.defineProperty(nr, 'url', { value: r.url }); } catch (e) {}
+            return nr;
+          }, function () { return r; });
         });
       };
     }
-    var xo = XMLHttpRequest.prototype.open, xs = XMLHttpRequest.prototype.send;
-    XMLHttpRequest.prototype.open = function (m, u) { this.__aptU = abs(u); return xo.apply(this, arguments); };
-    XMLHttpRequest.prototype.send = function () {
-      var x = this;
-      x.addEventListener('load', function () {
-        try { if (!x.responseType || x.responseType === 'text') send(x.__aptU, x.responseText); } catch (e) {}
-      });
-      return xs.apply(this, arguments);
+
+    // XHR: responseText / response 를 걸러진 값으로 보이게 한다
+    var xo = XMLHttpRequest.prototype.open;
+    XMLHttpRequest.prototype.open = function (m, u) { this.__aptU = abs(u); this.__aptF = undefined; return xo.apply(this, arguments); };
+    var P = XMLHttpRequest.prototype;
+    var dText = Object.getOwnPropertyDescriptor(P, 'responseText');
+    var dResp = Object.getOwnPropertyDescriptor(P, 'response');
+    var filtered = function (x, raw) {
+      if (x.readyState !== 4 || !x.__aptU || !want.test(x.__aptU)) return raw;
+      if (x.__aptF === undefined) { send(x.__aptU, raw); x.__aptF = filterText(x.__aptU, raw); }
+      return x.__aptF;
     };
+    if (dText && dText.get) {
+      Object.defineProperty(P, 'responseText', { configurable: true, get: function () { return filtered(this, dText.get.call(this)); } });
+    }
+    if (dResp && dResp.get) {
+      Object.defineProperty(P, 'response', {
+        configurable: true,
+        get: function () {
+          var rt = this.responseType;
+          if (rt === '' || rt === 'text') return filtered(this, dText.get.call(this));
+          if (rt === 'json' && this.readyState === 4 && this.__aptU && want.test(this.__aptU)) {
+            var raw = dResp.get.call(this);
+            try { var t = JSON.stringify(raw); var f = filtered(this, t); return f === t ? raw : JSON.parse(f); } catch (e) { return raw; }
+          }
+          return dResp.get.call(this);
+        },
+      });
+    }
   }
+
+  // 새 주소(fin.land)가 '페이지를 찾을 수 없습니다'면 예전 모바일 주소로
+  setTimeout(function () {
+    try {
+      var m = location.pathname.match(/complexes\/(\d+)/);
+      if (m && /fin\.land/.test(location.host) && document.body && /페이지를 찾을 수 없/.test(document.body.innerText || '')) {
+        location.replace('https://m.land.naver.com/complex/info/' + m[1] + '?tradTpCd=A1&ptpNo=&bildNo=&articleListYN=Y');
+      }
+    } catch (e) {}
+  }, 2500);
 
   // ---- '매물' 탭 / '유사평형' 자동 선택 ----
   var pys = window.__aptPys || [];
@@ -167,6 +267,7 @@
       if (on && (tr !== '매매' || want.indexOf(b) < 0)) { cs[j].style.setProperty('display', 'none', 'important'); hidden.push(cs[j]); }
       else shown++;
     }
+    if (!document.body) return;
     if (!document.body.contains(bar)) document.body.appendChild(bar);
     var label = want.join('·') + '평형';
     var net = window.__aptNet || 0;

@@ -216,7 +216,8 @@ public class MainActivity extends Activity {
 
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
-                return proxyArticleApi(req);
+                WebResourceResponse doc = injectIntoDocument(req);
+                return doc != null ? doc : proxyArticleApi(req);
             }
 
             @Override
@@ -251,8 +252,7 @@ public class MainActivity extends Activity {
         return m.find() ? m.group(1) : null;
     }
 
-    private void inject(String url) {
-        if (!isNaver(url)) return;
+    private synchronized String injectScript() {
         if (injectJs == null) {
             try {
                 injectJs = readAll(getAssets().open("www/naver-inject.js"));
@@ -260,7 +260,65 @@ public class MainActivity extends Activity {
                 injectJs = "";
             }
         }
-        naver.evaluateJavascript("window.__aptPys=" + pysJs + ";" + injectJs, null);
+        return injectJs;
+    }
+
+    private void inject(String url) {
+        if (!isNaver(url)) return;
+        naver.evaluateJavascript("window.__aptPys=" + pysJs + ";" + injectScript(), null);
+    }
+
+    /**
+     * 네이버 화면(HTML 문서)을 대신 받아 <head> 맨 앞에 앱 스크립트를 넣는다.
+     * 그래야 네이버 화면이 매물 목록을 처음 불러올 때부터 매매·고른 평형만 남길 수 있다.
+     */
+    private WebResourceResponse injectIntoDocument(WebResourceRequest req) {
+        if (!req.isForMainFrame() || !"GET".equalsIgnoreCase(req.getMethod())) return null;
+        String url = req.getUrl().toString();
+        if (!isNaver(url)) return null;
+        HttpURLConnection c = null;
+        try {
+            c = (HttpURLConnection) new URL(url).openConnection();
+            c.setInstanceFollowRedirects(false); // 이동은 WebView가 직접 하게 둔다
+            c.setConnectTimeout(10000);
+            c.setReadTimeout(15000);
+            for (Map.Entry<String, String> h : req.getRequestHeaders().entrySet()) {
+                String k = h.getKey();
+                if (k == null || k.equalsIgnoreCase("Accept-Encoding")) continue;
+                c.setRequestProperty(k, h.getValue());
+            }
+            String cookie = CookieManager.getInstance().getCookie(url);
+            if (cookie != null) c.setRequestProperty("Cookie", cookie);
+            if (c.getResponseCode() != 200) return null;
+            String ct = c.getContentType();
+            if (ct == null || !ct.toLowerCase().contains("text/html")) return null;
+            String html = new String(readBytes(c.getInputStream()), "UTF-8");
+
+            Map<String, String> headers = new HashMap<>();
+            for (Map.Entry<String, java.util.List<String>> h : c.getHeaderFields().entrySet()) {
+                String k = h.getKey();
+                if (k == null || h.getValue() == null || h.getValue().isEmpty()) continue;
+                String lk = k.toLowerCase();
+                if (lk.equals("set-cookie")) {
+                    for (String v : h.getValue()) CookieManager.getInstance().setCookie(url, v);
+                    continue;
+                }
+                if (lk.equals("content-encoding") || lk.equals("content-length") || lk.equals("transfer-encoding")
+                        || lk.startsWith("content-security-policy") || lk.equals("content-type")) continue;
+                headers.put(k, h.getValue().get(0));
+            }
+            String script = "<script>window.__aptPys=" + pysJs + ";"
+                    + injectScript().replace("</script", "<\\/script") + "</script>";
+            int i = html.toLowerCase().indexOf("<head");
+            int j = i >= 0 ? html.indexOf('>', i) : -1;
+            html = j >= 0 ? html.substring(0, j + 1) + script + html.substring(j + 1) : script + html;
+            return new WebResourceResponse("text/html", "utf-8", 200, "OK", headers,
+                    new ByteArrayInputStream(html.getBytes("UTF-8")));
+        } catch (Throwable e) {
+            return null;
+        } finally {
+            if (c != null) c.disconnect();
+        }
     }
 
     /** 네이버 화면이 GET으로 불러오는 매물 목록 API를 대신 받아서, 화면에 넘기고 앱에도 복사한다. */

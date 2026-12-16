@@ -55,7 +55,7 @@
     applyTax(cid, [row]);
   };
   const DAY = 86400000;
-  const naverUrl = id => `${M}/complex/info/${id}?tradTpCd=A1&ptpNo=&bildNo=&articleListYN=Y`;
+  const naverUrl = id => `https://fin.land.naver.com/complexes/${id}?tab=article&articleTradeTypes=A1`;
   const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
   // 호가 기록: 평형별 하루 1개 (같은 날은 덮어씀), 1년치만
