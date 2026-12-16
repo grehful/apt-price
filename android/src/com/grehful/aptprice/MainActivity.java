@@ -59,6 +59,68 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        installCrashLog();
+        String last = readCrash();
+        try {
+            if (last != null) throw new RuntimeException("지난번 실행 중 오류:\n" + last);
+            start();
+        } catch (Throwable t) {
+            showError(t);
+        }
+    }
+
+    // ---- 오류가 나면 앱이 꺼지는 대신 내용을 화면에 보여준다 ----
+    private java.io.File crashFile() { return new java.io.File(getFilesDir(), "crash.txt"); }
+
+    private void installCrashLog() {
+        final Thread.UncaughtExceptionHandler prev = Thread.getDefaultUncaughtExceptionHandler();
+        Thread.setDefaultUncaughtExceptionHandler(new Thread.UncaughtExceptionHandler() {
+            @Override public void uncaughtException(Thread th, Throwable e) {
+                try {
+                    java.io.FileOutputStream out = new java.io.FileOutputStream(crashFile());
+                    out.write(stack(e).getBytes("UTF-8"));
+                    out.close();
+                } catch (Throwable ignored) { }
+                if (prev != null) prev.uncaughtException(th, e);
+            }
+        });
+    }
+
+    private String readCrash() {
+        java.io.File f = crashFile();
+        if (!f.exists()) return null;
+        try {
+            String s = readAll(new java.io.FileInputStream(f));
+            return s;
+        } catch (Throwable e) {
+            return null;
+        } finally {
+            f.delete();
+        }
+    }
+
+    private static String stack(Throwable e) {
+        java.io.StringWriter w = new java.io.StringWriter();
+        e.printStackTrace(new java.io.PrintWriter(w));
+        return w.toString();
+    }
+
+    private void showError(Throwable t) {
+        TextView tv = new TextView(this);
+        tv.setTextIsSelectable(true);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tv.setTextColor(0xFF1A1816);
+        tv.setPadding(dp(16), dp(32), dp(16), dp(32));
+        String s = stack(t);
+        if (s.length() > 6000) s = s.substring(0, 6000);
+        tv.setText("앱 오류가 났어요. 이 화면을 캡처해서 Claude에게 보내 주세요.\n앱을 다시 열면 정상 화면을 다시 시도해요.\n\n" + s);
+        android.widget.ScrollView sv = new android.widget.ScrollView(this);
+        sv.setBackgroundColor(Color.WHITE);
+        sv.addView(tv);
+        setContentView(sv);
+    }
+
+    private void start() {
         getWindow().setStatusBarColor(ACCENT);
 
         CookieManager.getInstance().setAcceptCookie(true);
@@ -110,7 +172,9 @@ public class MainActivity extends Activity {
         bar.setGravity(Gravity.CENTER_VERTICAL);
 
         TextView close = barButton("닫기");
-        close.setOnClickListener(v -> hideOverlay());
+        close.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { hideOverlay(); }
+        });
         bar.addView(close, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(52)));
 
         titleView = new TextView(this);
@@ -122,7 +186,9 @@ public class MainActivity extends Activity {
 
         addBtn = barButton("이 단지 추가");
         addBtn.setBackgroundColor(0x33FFFFFF);
-        addBtn.setOnClickListener(v -> addCurrent());
+        addBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { addCurrent(); }
+        });
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40));
         lp.setMargins(dp(4), 0, dp(8), 0);
         bar.addView(addBtn, lp);
@@ -203,7 +269,7 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (overlay.getVisibility() == View.VISIBLE) {
+        if (overlay != null && overlay.getVisibility() == View.VISIBLE) {
             if (naver.canGoBack()) naver.goBack();
             else hideOverlay();
             return;
@@ -211,8 +277,10 @@ public class MainActivity extends Activity {
         super.onBackPressed();
     }
 
-    private void callJs(String js) {
-        app.post(() -> app.evaluateJavascript(js, null));
+    private void callJs(final String js) {
+        app.post(new Runnable() {
+            @Override public void run() { app.evaluateJavascript(js, null); }
+        });
     }
 
     /** 네이버에 GET 요청. 결과는 window.__landDone(id, status, body, finalUrl) 로 돌려준다. */
@@ -266,20 +334,24 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         pool.shutdownNow();
-        app.destroy();
-        naver.destroy();
+        if (app != null) app.destroy();
+        if (naver != null) naver.destroy();
         super.onDestroy();
     }
 
     private final class Bridge {
         @JavascriptInterface
         public void get(final String id, final String url) {
-            pool.execute(() -> fetch(id, url));
+            pool.execute(new Runnable() {
+                @Override public void run() { fetch(id, url); }
+            });
         }
 
         @JavascriptInterface
         public void openNaver(final String url) {
-            runOnUiThread(() -> showOverlay(url));
+            runOnUiThread(new Runnable() {
+                @Override public void run() { showOverlay(url); }
+            });
         }
     }
 
