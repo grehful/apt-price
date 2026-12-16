@@ -1,0 +1,331 @@
+package com.grehful.aptprice;
+
+import android.app.Activity;
+import android.content.res.AssetManager;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.net.Uri;
+import android.os.Bundle;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.webkit.CookieManager;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import org.json.JSONObject;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * 화면(assets/www)을 WebView로 띄우고, 네이버 부동산 요청은 자바에서 대신 보낸다(window.Land).
+ * "네이버에서 보기"는 앱 안의 두 번째 WebView로 열고, 단지 화면이면 "이 단지 추가"를 켠다.
+ */
+public class MainActivity extends Activity {
+    private static final String ASSET_HOST = "appassets.androidplatform.net";
+    private static final String START_URL = "https://" + ASSET_HOST + "/index.html";
+    private static final String UA = "Mozilla/5.0 (Linux; Android 14; SM-S921N) AppleWebKit/537.36 "
+            + "(KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
+    private static final Pattern ID_RE =
+            Pattern.compile("(?:complex(?:es)?/(?:info/)?|[?&](?:hscpNo|complexNo)=)(\\d{2,10})");
+    private static final int ACCENT = 0xFFC8371E;
+
+    private final ExecutorService pool = Executors.newFixedThreadPool(2);
+    private WebView app;
+    private WebView naver;
+    private LinearLayout overlay;
+    private TextView addBtn;
+    private TextView titleView;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        getWindow().setStatusBarColor(ACCENT);
+
+        CookieManager.getInstance().setAcceptCookie(true);
+
+        FrameLayout root = new FrameLayout(this);
+
+        app = new WebView(this);
+        WebSettings s = app.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setAllowFileAccess(false);
+        s.setAllowContentAccess(false);
+        app.addJavascriptInterface(new Bridge(), "Land");
+        app.setWebViewClient(new AssetClient(getAssets()));
+        root.addView(app, new FrameLayout.LayoutParams(-1, -1));
+
+        overlay = buildOverlay();
+        overlay.setVisibility(View.GONE);
+        root.addView(overlay, new FrameLayout.LayoutParams(-1, -1));
+
+        setContentView(root);
+        app.loadUrl(START_URL);
+    }
+
+    private int dp(int v) {
+        return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, getResources().getDisplayMetrics());
+    }
+
+    private TextView barButton(String text) {
+        TextView b = new TextView(this);
+        b.setText(text);
+        b.setTextColor(Color.WHITE);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        b.setTypeface(Typeface.DEFAULT_BOLD);
+        b.setGravity(Gravity.CENTER);
+        b.setPadding(dp(14), 0, dp(14), 0);
+        b.setMinWidth(dp(48));
+        return b;
+    }
+
+    private LinearLayout buildOverlay() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackgroundColor(Color.WHITE);
+
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setBackgroundColor(ACCENT);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+
+        TextView close = barButton("닫기");
+        close.setOnClickListener(v -> hideOverlay());
+        bar.addView(close, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(52)));
+
+        titleView = new TextView(this);
+        titleView.setTextColor(Color.WHITE);
+        titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        titleView.setSingleLine(true);
+        titleView.setText("네이버 부동산");
+        bar.addView(titleView, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        addBtn = barButton("이 단지 추가");
+        addBtn.setBackgroundColor(0x33FFFFFF);
+        addBtn.setOnClickListener(v -> addCurrent());
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40));
+        lp.setMargins(dp(4), 0, dp(8), 0);
+        bar.addView(addBtn, lp);
+        box.addView(bar, new LinearLayout.LayoutParams(-1, dp(52)));
+
+        naver = new WebView(this);
+        WebSettings ns = naver.getSettings();
+        ns.setJavaScriptEnabled(true);
+        ns.setDomStorageEnabled(true);
+        ns.setAllowFileAccess(false);
+        ns.setAllowContentAccess(false);
+        CookieManager.getInstance().setAcceptThirdPartyCookies(naver, true);
+        naver.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, String url) {
+                return !isNaver(url); // 네이버 밖(앱 실행 링크 등)으로는 이동하지 않음
+            }
+
+            @Override
+            public void doUpdateVisitedHistory(WebView view, String url, boolean isReload) {
+                updateAddButton(url);
+            }
+
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                updateAddButton(url);
+            }
+        });
+        box.addView(naver, new LinearLayout.LayoutParams(-1, 0, 1f));
+        return box;
+    }
+
+    private static boolean isNaver(String url) {
+        try {
+            Uri u = Uri.parse(url);
+            String h = u.getHost();
+            return "https".equals(u.getScheme()) && h != null && (h.equals("naver.com") || h.endsWith(".naver.com"));
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private static String complexId(String url) {
+        if (url == null) return null;
+        Matcher m = ID_RE.matcher(url);
+        return m.find() ? m.group(1) : null;
+    }
+
+    private void updateAddButton(String url) {
+        boolean ok = complexId(url) != null;
+        addBtn.setEnabled(ok);
+        addBtn.setAlpha(ok ? 1f : 0.4f);
+        String t = naver.getTitle();
+        if (t != null && !t.isEmpty()) titleView.setText(t);
+    }
+
+    private void addCurrent() {
+        String id = complexId(naver.getUrl());
+        if (id == null) return;
+        String title = naver.getTitle();
+        callJs("window.__addFromNaver(" + JSONObject.quote(id) + "," + JSONObject.quote(title == null ? "" : title) + ")");
+        hideOverlay();
+    }
+
+    private void showOverlay(String url) {
+        if (!isNaver(url)) return;
+        titleView.setText("네이버 부동산");
+        updateAddButton(url);
+        overlay.setVisibility(View.VISIBLE);
+        naver.loadUrl(url);
+    }
+
+    private void hideOverlay() {
+        overlay.setVisibility(View.GONE);
+        naver.loadUrl("about:blank");
+        naver.clearHistory();
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (overlay.getVisibility() == View.VISIBLE) {
+            if (naver.canGoBack()) naver.goBack();
+            else hideOverlay();
+            return;
+        }
+        super.onBackPressed();
+    }
+
+    private void callJs(String js) {
+        app.post(() -> app.evaluateJavascript(js, null));
+    }
+
+    /** 네이버에 GET 요청. 결과는 window.__landDone(id, status, body, finalUrl) 로 돌려준다. */
+    private void fetch(String id, String url) {
+        int status = 0;
+        String body = "";
+        String finalUrl = url;
+        HttpURLConnection c = null;
+        try {
+            if (!isNaver(url)) throw new IOException("blocked");
+            c = (HttpURLConnection) new URL(url).openConnection();
+            c.setInstanceFollowRedirects(true);
+            c.setConnectTimeout(10000);
+            c.setReadTimeout(15000);
+            c.setRequestProperty("User-Agent", UA);
+            c.setRequestProperty("Accept", "application/json, text/html, */*");
+            c.setRequestProperty("Accept-Language", "ko-KR,ko;q=0.9");
+            c.setRequestProperty("Referer", "https://m.land.naver.com/");
+            String cookie = CookieManager.getInstance().getCookie(url);
+            if (cookie != null) c.setRequestProperty("Cookie", cookie);
+            status = c.getResponseCode();
+            finalUrl = c.getURL().toString();
+            InputStream in = status >= 400 ? c.getErrorStream() : c.getInputStream();
+            if (in != null) body = readAll(in);
+        } catch (Exception e) {
+            status = 0;
+        } finally {
+            if (c != null) c.disconnect();
+        }
+        callJs("window.__landDone(" + JSONObject.quote(id) + "," + status + "," + JSONObject.quote(body) + ","
+                + JSONObject.quote(finalUrl) + ")");
+    }
+
+    private static String readAll(InputStream in) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buf = new byte[16384];
+        int n;
+        int total = 0;
+        try {
+            while ((n = in.read(buf)) > 0) {
+                total += n;
+                if (total > 4 * 1024 * 1024) break;
+                out.write(buf, 0, n);
+            }
+        } finally {
+            in.close();
+        }
+        return new String(out.toByteArray(), "UTF-8");
+    }
+
+    @Override
+    protected void onDestroy() {
+        pool.shutdownNow();
+        app.destroy();
+        naver.destroy();
+        super.onDestroy();
+    }
+
+    private final class Bridge {
+        @JavascriptInterface
+        public void get(final String id, final String url) {
+            pool.execute(() -> fetch(id, url));
+        }
+
+        @JavascriptInterface
+        public void openNaver(final String url) {
+            runOnUiThread(() -> showOverlay(url));
+        }
+    }
+
+    /** https://appassets.androidplatform.net/... 요청을 assets/www 파일로 응답한다. */
+    private static final class AssetClient extends WebViewClient {
+        private static final Map<String, String> MIME = new HashMap<>();
+
+        static {
+            MIME.put("html", "text/html");
+            MIME.put("js", "text/javascript");
+            MIME.put("css", "text/css");
+            MIME.put("png", "image/png");
+            MIME.put("svg", "image/svg+xml");
+        }
+
+        private final AssetManager assets;
+
+        AssetClient(AssetManager assets) { this.assets = assets; }
+
+        @Override
+        public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+            Uri url = request.getUrl();
+            if (!ASSET_HOST.equals(url.getHost())) return null;
+            String path = url.getPath();
+            if (path == null || path.equals("/")) path = "/index.html";
+            if (path.contains("..")) return notFound();
+            String ext = path.substring(path.lastIndexOf('.') + 1);
+            String mime = MIME.containsKey(ext) ? MIME.get(ext) : "application/octet-stream";
+            try {
+                InputStream in = assets.open("www" + path);
+                Map<String, String> headers = new HashMap<>();
+                headers.put("Cache-Control", "no-cache");
+                return new WebResourceResponse(mime, mime.startsWith("text/") ? "utf-8" : null, 200, "OK", headers, in);
+            } catch (IOException e) {
+                return notFound();
+            }
+        }
+
+        private static WebResourceResponse notFound() {
+            return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found",
+                    new HashMap<>(), new ByteArrayInputStream(new byte[0]));
+        }
+
+        @Override
+        public boolean shouldOverrideUrlLoading(WebView view, String url) {
+            return true; // 화면 안 링크로 앱 화면이 바뀌지 않게
+        }
+    }
+}

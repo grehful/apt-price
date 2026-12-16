@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>관심 단지 시세</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <h1>관심 단지 시세</h1>
+    <p>네이버 부동산 매물 호가를 평형별로 모아 보여줘요</p>
+  </div>
+</header>
+
+<div class="wrap">
+  <form id="f" autocomplete="off">
+    <input id="nm" placeholder="단지명 (예: 잠실엘스)" required maxlength="40" aria-label="단지명" enterkeyhint="search">
+    <button type="submit" id="addBtn">추가</button>
+  </form>
+  <button id="browse" class="ghost wide">네이버 부동산에서 찾아 추가</button>
+  <div id="msg" class="msg" hidden></div>
+  <div class="bar"><span id="cnt"></span><button id="all" class="ghost" hidden>전체 새로고침</button></div>
+  <div id="list"></div>
+  <p class="note">가격은 네이버 부동산에 올라온 매물 호가 범위예요(실거래가 아님). 실거래가와 매물 상세는 ‘네이버에서 보기’로 확인하세요.</p>
+</div>
+
+<script src="naver.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
