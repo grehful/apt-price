@@ -63,3 +63,22 @@ test('제목 정리', () => {
   assert.equal(N.cleanTitle('잠실엘스 : 네이버페이 부동산'), '잠실엘스');
   assert.equal(N.cleanTitle('헬리오시티 - 네이버 부동산'), '헬리오시티');
 });
+
+test('실거래 찾기', () => {
+  const newland = { areaNo: 1, exclusiveArea: 84.9, realPriceOnMonthList: [{ tradeBaseYear: 2026, realPriceList: [
+    { tradeType: 'A1', tradeYear: '2026', tradeMonth: 11, tradeDate: '03', dealPrice: 250000, floor: 12 },
+    { tradeType: 'B1', tradeYear: '2026', tradeMonth: 10, tradeDate: '21', leasePrice: 120000, floor: 3 },
+  ] }] };
+  const d = N.extractDeals(newland, 'https://new.land.naver.com/api/complexes/1/prices/real?tradeType=A1');
+  assert.equal(d.length, 2);
+  assert.deepEqual([d[0].trade, d[0].price, d[0].ex, new Date(d[0].t).toISOString().slice(0, 10)], ['매매', 250000, 84.9, '2026-11-03']);
+  assert.deepEqual([d[1].trade, d[1].price], ['전세', 120000]);
+  const m = N.extractDeals({ list: [{ dealYmd: '20260905', dealAmount: '19억 5,000', spc2: '59.9' }] }, '');
+  assert.equal(m[0].price, 195000);
+  assert.equal(N.extractDeals({ result: { list: [{ atclNo: '1', tradTpNm: '매매', hanPrc: '9억', cfmYmd: '20261201', spc2: 59 }] } }, '').length, 0);
+});
+
+test('호가 기록', () => {
+  const s = N.snapshot([{ trade: '매매', price: 100, ex: 84 }, { trade: '매매', price: 300, ex: 84 }, { trade: '전세', price: 50, ex: 84 }], [33, 25]);
+  assert.deepEqual(s, [{ py: 33, s: 200, j: 50 }]);
+});

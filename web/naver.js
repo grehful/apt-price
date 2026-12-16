@@ -108,12 +108,83 @@
     });
   }
 
+
+  // ---- 실거래 ----
+  const EX = ['spc2', 'area2', 'exclusiveArea', 'exclusiveSpace', 'exclusiveSize'];
+  const SUP = ['spc1', 'area1', 'supplyArea', 'supplySpace', 'supplySize'];
+  const TT = ['tradTpNm', 'tradeTypeName', 'tradeTypeNm', 'tradTpCd', 'tradeTypeCode', 'tradeType'];
+  const AID = ['atclNo', 'articleNo', 'articleNumber', 'articleId'];
+
+  function dealDate(f) {
+    const ok = (y, m, d) => (y >= 2000 && y <= 2100 && m >= 1 && m <= 12 && d >= 1 && d <= 31) ? Date.UTC(y, m - 1, d) : null;
+    const y = pick(f, ['tradeYear', 'dealYear', 'contractYear']), m = pick(f, ['tradeMonth', 'dealMonth', 'contractMonth']);
+    if (y != null && m != null) {
+      const dd = pick(f, ['tradeDate', 'tradeDay', 'dealDay', 'contractDay']);
+      const day = parseInt(String(dd ?? '15').replace(/\D/g, '').slice(-2), 10) || 15;
+      return ok(+y, +m, day);
+    }
+    const s = pick(f, ['tradeDate', 'dealDate', 'contractDate', 'tradeYmd', 'dealYmd', 'cntrcDate']);
+    if (s != null) {
+      const d = String(s).replace(/\D/g, '');
+      if (d.length === 8) return ok(+d.slice(0, 4), +d.slice(4, 6), +d.slice(6, 8));
+      if (d.length === 6) return ok(+d.slice(0, 4), +d.slice(4, 6), 15);
+    }
+    return null;
+  }
+
+  // 실거래 목록 JSON → [{key, t(ms), trade, price(만원), ex, sup}]
+  function extractDeals(json, url) {
+    const urlTrade = TRADE[(String(url || '').match(/(?:tradeType|tradTpCd)=([A-Z0-9]+)/) || [])[1]];
+    const out = [], seen = new Set();
+    (function walk(v, ctx, d) {
+      if (d > 9 || !v || typeof v !== 'object') return;
+      if (Array.isArray(v)) { for (const x of v) walk(x, ctx, d + 1); return; }
+      const f = Object.assign({}, v, v.priceInfo || {}, v.spaceInfo || {});
+      const c = { ex: num(pick(f, EX)) || ctx.ex, sup: num(pick(f, SUP)) || ctx.sup, trade: TRADE[pick(f, TT)] || ctx.trade };
+      const t = dealDate(f);
+      if (t != null && pick(f, AID) == null) {
+        let trade = c.trade;
+        let p = parsePrice(pick(f, ['dealPrice', 'tradePrice', 'dealAmount', 'realPrice', 'formattedPrice', 'price', 'prc']));
+        if (p == null) {
+          const l = parsePrice(pick(f, ['leasePrice', 'deposit', 'warrantPrice', 'warrantyPrice']));
+          if (l != null) { p = l; trade = trade || '전세'; }
+        }
+        if (p != null && p > 0) {
+          trade = trade || '매매';
+          if (trade !== '월세') {
+            const fl = pick(f, ['floor', 'flr', 'floorInfo']) ?? '';
+            const ex = c.ex || null, sup = c.sup || null;
+            const key = [t, trade, p, ex || sup || '', fl].join('|');
+            if (!seen.has(key)) { seen.add(key); out.push({ key, t, trade, price: p, ex, sup, floor: String(fl) }); }
+          }
+          return;
+        }
+      }
+      for (const k in v) walk(v[k], c, d + 1);
+    })(json, { ex: NaN, sup: NaN, trade: urlTrade }, 0);
+    return out;
+  }
+
+  function median(a) {
+    if (!a.length) return null;
+    const s = a.slice().sort((x, y) => x - y), m = s.length >> 1;
+    return s.length % 2 ? s[m] : Math.round((s[m - 1] + s[m]) / 2);
+  }
+
+  // 호가 기록용: 평형별 매매/전세 중간값
+  function snapshot(arts, pys) {
+    return PYS.filter(p => pys.includes(p)).map(py => {
+      const g = arts.filter(a => bandOf(a) === py);
+      return { py, s: median(g.filter(a => a.trade === '매매').map(a => a.price)), j: median(g.filter(a => a.trade === '전세').map(a => a.price)) };
+    }).filter(r => r.s != null || r.j != null);
+  }
+
   // 페이지 제목 "잠실엘스 : 네이버페이 부동산" → "잠실엘스"
   function cleanTitle(t) {
     return String(t || '').split(/\s[:|\-–]\s/)[0].replace(/\s*-?\s*네이버.*$/, '').trim();
   }
 
-  const api = { PYS, findComplexId, parsePrice, fmt, extract, hasMore, bandOf, summarize, cleanTitle };
+  const api = { PYS, findComplexId, parsePrice, fmt, extract, extractDeals, median, snapshot, hasMore, bandOf, summarize, cleanTitle };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Naver = api;
 })(this);

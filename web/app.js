@@ -9,6 +9,26 @@
   let formPys = [33];
   const busy = {};
   const session = {}; // 네이버 화면을 열어 둔 동안 모은 매물 {id: Map}
+  const sessionDeals = {}; // 아직 목록에 없는 단지의 실거래 {id: [...]}
+  const DAY = 86400000;
+  const naverUrl = id => `${M}/complex/info/${id}?tradTpCd=A1:B1&ptpNo=&bildNo=&articleListYN=Y`;
+  const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+
+  // 호가 기록: 평형별 하루 1개 (같은 날은 덮어씀), 1년치만
+  function record(it) {
+    if (!it.arts) return;
+    const d = today();
+    it.hist = (it.hist || []).filter(h => !(h.d === d));
+    for (const r of Naver.snapshot(it.arts, Naver.PYS)) it.hist.push({ d, py: r.py, s: r.s, j: r.j });
+    const cut = Date.now() - 366 * DAY;
+    it.hist = it.hist.filter(h => Date.parse(h.d) >= cut);
+  }
+  function mergeDeals(it, deals) {
+    const m = new Map((it.deals || []).map(x => [x.key, x]));
+    for (const x of deals) m.set(x.key, x);
+    const cut = Date.now() - 366 * DAY;
+    it.deals = [...m.values()].filter(x => x.t >= cut).sort((a, b) => b.t - a.t).slice(0, 500);
+  }
 
   function load() {
     let a; try { a = JSON.parse(localStorage.getItem(KEY) || '[]'); } catch (e) { a = []; }
@@ -39,17 +59,23 @@
   // 네이버 화면에서 매물 목록을 불러올 때마다 들어온다
   window.__captured = (cid, url, body) => {
     let j; try { j = JSON.parse(body); } catch (e) { return; }
-    const arts = Naver.extract(j);
-    if (!arts.length) return;
     cid = cid || Naver.findComplexId(url, '');
     if (!cid) return;
+    const deals = Naver.extractDeals(j, url);
+    if (deals.length) {
+      const it = items.find(x => x.id === cid);
+      if (it) { mergeDeals(it, deals); save(); render(); if (graphId === cid) drawGraph(); }
+      else sessionDeals[cid] = (sessionDeals[cid] || []).concat(deals);
+    }
+    const arts = Naver.extract(j);
+    if (!arts.length) return;
     const m = session[cid] || (session[cid] = new Map());
     for (const a of arts) m.set(a.key, a);
     const it = items.find(x => x.id === cid);
     if (it) {
       it.arts = [...m.values()].slice(0, MAX_ARTS);
       it.at = Date.now(); it.src = '네이버 화면'; it.err = '';
-      save(); render();
+      record(it); save(); render();
     }
   };
 
@@ -74,13 +100,14 @@
     const old = items.find(x => x.id === id);
     if (old) {
       old.pys = [...new Set(old.pys.concat(pys))];
-      if (arts) { old.arts = arts.slice(0, MAX_ARTS); old.at = Date.now(); old.src = '네이버 화면'; }
+      if (arts) { old.arts = arts.slice(0, MAX_ARTS); old.at = Date.now(); old.src = '네이버 화면'; record(old); }
       save(); render();
       showMsg(`‘${old.name}’은(는) 이미 있어서 평형만 더했어요.`);
       return;
     }
     const it = { id, name, pys, added: Date.now() };
-    if (arts) { it.arts = arts.slice(0, MAX_ARTS); it.at = Date.now(); it.src = '네이버 화면'; }
+    if (arts) { it.arts = arts.slice(0, MAX_ARTS); it.at = Date.now(); it.src = '네이버 화면'; record(it); }
+    if (sessionDeals[id]) { mergeDeals(it, sessionDeals[id]); delete sessionDeals[id]; }
     items.unshift(it); save(); render();
     if (!arts) refresh(it);
   }
@@ -108,7 +135,7 @@
       await sleep(350);
       const jeonse = await articles(it.id, 'B1');
       it.arts = sale.concat(jeonse).slice(0, MAX_ARTS);
-      it.at = Date.now(); it.src = '자동';
+      it.at = Date.now(); it.src = '자동'; record(it);
     } catch (e) {
       it.err = `자동으로 못 가져왔어요 (${e.message}). ‘네이버에서 보기’를 열면 본 매물로 시세가 채워져요.`;
     }
@@ -151,7 +178,7 @@
         <div class="top"><div><h2>${esc(it.name)}</h2><small>단지번호 ${esc(it.id)}</small></div><button class="x" data-a="del" aria-label="삭제">×</button></div>
         <div class="chips">${chips(it.pys, 'data-cp')}</div>
         ${body}
-        <div class="acts"><button class="go" data-a="go" ${b ? 'disabled' : ''}>${it.arts ? '새로고침' : '시세 불러오기'}</button><button class="nv" data-a="nv">네이버에서 보기</button></div>
+        <div class="acts"><button class="go" data-a="go" ${b ? 'disabled' : ''}>${it.arts ? '새로고침' : '시세 불러오기'}</button><button class="nv" data-a="nv">네이버에서 보기</button><button class="gr" data-a="gr">그래프로 보기</button></div>
       </article>`;
     }).join('');
   }
@@ -191,12 +218,100 @@
     }
     const b = e.target.closest('[data-a]'); if (!b) return;
     if (b.dataset.a === 'go') refresh(it);
-    if (b.dataset.a === 'nv') openNaver(`${M}/complex/info/${it.id}`, it.id, it.pys);
+    if (b.dataset.a === 'nv') openNaver(naverUrl(it.id), it.id, it.pys);
+    if (b.dataset.a === 'gr') openGraph(it);
     if (b.dataset.a === 'del') {
       if (b.dataset.sure) { items = items.filter(x => x !== it); save(); render(); }
       else { b.dataset.sure = 1; b.textContent = '삭제?'; b.style.fontSize = '14px'; b.style.color = 'var(--acc)'; setTimeout(render, 3000); }
     }
   });
+
+  // ---- 그래프 (최근 3개월) ----
+  let graphId = null, gPy = 33, gTrade = '매매';
+  const NS = 'http://www.w3.org/2000/svg';
+
+  function openGraph(it) {
+    graphId = it.id;
+    if (!it.pys.includes(gPy)) gPy = it.pys[0];
+    $('#graph').hidden = false;
+    document.body.style.overflow = 'hidden';
+    drawGraph();
+  }
+  function closeGraph() { graphId = null; $('#graph').hidden = true; document.body.style.overflow = ''; }
+  window.__back = () => { if (graphId) { closeGraph(); return true; } return false; };
+
+  function dealsFor(it, py, trade) {
+    return (it.deals || []).filter(x => x.trade === trade && (Naver.bandOf(x) === py ||
+      (x.ex == null && x.sup == null && it.pys.length === 1 && it.pys[0] === py)));
+  }
+
+  function drawGraph() {
+    const it = items.find(x => x.id === graphId); if (!it) { closeGraph(); return; }
+    $('#gTitle').textContent = it.name;
+    $('#gPys').innerHTML = it.pys.map(p => `<button type="button" class="chip${p === gPy ? ' on' : ''}" data-gp="${p}">${p}평형</button>`).join('');
+    $('#gTrades').innerHTML = ['매매', '전세'].map(t => `<button type="button" class="chip${t === gTrade ? ' on' : ''}" data-gt="${t}">${t}</button>`).join('');
+
+    const now = Date.now(), from = now - 91 * DAY;
+    const key = gTrade === '매매' ? 's' : 'j';
+    const ask = (it.hist || []).filter(h => h.py === gPy && h[key] != null).map(h => ({ t: Date.parse(h.d + 'T12:00:00'), v: h[key] })).filter(p => p.t >= from).sort((a, b) => a.t - b.t);
+    const deals = dealsFor(it, gPy, gTrade).filter(x => x.t >= from).sort((a, b) => a.t - b.t);
+
+    const svg = $('#gSvg');
+    while (svg.firstChild) svg.removeChild(svg.firstChild);
+    const W = svg.clientWidth || 340, H = 240, L = 48, R = 12, T = 14, B = 28;
+    svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+    const el = (n, a, txt) => { const e = document.createElementNS(NS, n); for (const k in a) e.setAttribute(k, a[k]); if (txt != null) e.textContent = txt; svg.appendChild(e); return e; };
+
+    const vals = ask.map(p => p.v).concat(deals.map(d => d.price));
+    $('#gEmpty').hidden = vals.length > 0;
+    if (!vals.length) {
+      $('#gEmpty').innerHTML = `최근 3개월 ${gPy}평형 ${gTrade} 기록이 아직 없어요.<br>‘네이버에서 보기’에서 <b>실거래가</b> 화면을 열면 실거래가 채워지고, 시세를 불러올 때마다 호가가 하루 한 번 기록돼요.`;
+    }
+    let lo = vals.length ? Math.min(...vals) : 0, hi = vals.length ? Math.max(...vals) : 10000;
+    const pad = Math.max((hi - lo) * 0.15, hi * 0.02, 300); lo = Math.max(0, lo - pad); hi += pad;
+    // 보기 좋은 눈금 간격 (만원): 1천만 ~ 5억
+    const step = [1000, 2000, 2500, 5000, 10000, 20000, 50000].find(st => (hi - lo) / st <= 5) || 100000;
+    lo = Math.floor(lo / step) * step; hi = Math.ceil(hi / step) * step;
+    const x = t => L + (t - from) / (now - from) * (W - L - R);
+    const y = v => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
+
+    // 가로 눈금
+    for (let v = lo; v <= hi + 1; v += step) {
+      const yy = y(v);
+      el('line', { x1: L, x2: W - R, y1: yy, y2: yy, class: 'grid' });
+      el('text', { x: L - 6, y: yy + 4, 'text-anchor': 'end', class: 'ax' }, Naver.fmt(v));
+    }
+    // 월 눈금
+    const d0 = new Date(from); let m = new Date(d0.getFullYear(), d0.getMonth() + 1, 1);
+    while (m.getTime() <= now) {
+      const xx = x(m.getTime());
+      el('line', { x1: xx, x2: xx, y1: T, y2: H - B, class: 'grid' });
+      el('text', { x: xx, y: H - 8, 'text-anchor': 'middle', class: 'ax' }, (m.getMonth() + 1) + '월');
+      m = new Date(m.getFullYear(), m.getMonth() + 1, 1);
+    }
+    // 호가 중간값 선
+    if (ask.length > 1) el('polyline', { points: ask.map(p => x(p.t) + ',' + y(p.v)).join(' '), class: 'askl' });
+    for (const p of ask) el('circle', { cx: x(p.t), cy: y(p.v), r: 3.5, class: 'askd' });
+    // 실거래 점
+    for (const d of deals) el('circle', { cx: x(d.t), cy: y(d.price), r: 5, class: 'deal' });
+
+    // 요약과 최근 실거래 목록
+    const lastAsk = ask[ask.length - 1];
+    const fmtD = t => { const d = new Date(t); return `${d.getUTCMonth() + 1}/${d.getUTCDate()}`; };
+    $('#gSum').innerHTML = [
+      lastAsk ? `<div><span>호가 중간값</span><b>${esc(Naver.fmt(lastAsk.v))}</b><i>${esc(fmtD(lastAsk.t))}</i></div>` : '',
+      deals.length ? `<div><span>최근 실거래</span><b>${esc(Naver.fmt(deals[deals.length - 1].price))}</b><i>${esc(fmtD(deals[deals.length - 1].t))}</i></div>` : '',
+      deals.length ? `<div><span>3개월 실거래</span><b>${deals.length}건</b><i>${esc(Naver.fmt(Math.min(...deals.map(d => d.price))))}~${esc(Naver.fmt(Math.max(...deals.map(d => d.price))))}</i></div>` : '',
+    ].join('');
+    $('#gList').innerHTML = deals.length ? '<h3>실거래 내역</h3>' + deals.slice().reverse().slice(0, 15).map(d =>
+      `<div class="row"><span>${esc(fmtD(d.t))}</span><b>${esc(Naver.fmt(d.price))}</b><i>${d.ex ? '전용 ' + Math.round(d.ex) + '㎡' : ''}${d.floor ? ' · ' + esc(d.floor) + '층' : ''}</i></div>`).join('') : '';
+  }
+
+  $('#gClose').addEventListener('click', closeGraph);
+  $('#gPys').addEventListener('click', e => { const c = e.target.closest('[data-gp]'); if (c) { gPy = +c.dataset.gp; drawGraph(); } });
+  $('#gTrades').addEventListener('click', e => { const c = e.target.closest('[data-gt]'); if (c) { gTrade = c.dataset.gt; drawGraph(); } });
+  $('#gNaver').addEventListener('click', () => { const it = items.find(x => x.id === graphId); if (it) openNaver(naverUrl(it.id), it.id, it.pys); });
+  window.addEventListener('resize', () => { if (graphId) drawGraph(); });
 
   renderForm();
   render();

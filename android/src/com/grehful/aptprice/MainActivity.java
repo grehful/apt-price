@@ -269,7 +269,7 @@ public class MainActivity extends Activity {
             String path = req.getUrl().getPath();
             if (!isNaver(url) || path == null) return null;
             String lp = path.toLowerCase();
-            if (!lp.contains("article") || lp.matches(".*\\.(js|css|png|jpe?g|gif|svg|webp|woff2?|html?)$")) return null;
+            if (!lp.matches(".*(article|real|price|deal|trade|graph|chart).*") || lp.matches(".*\\.(js|css|png|jpe?g|gif|svg|webp|woff2?|html?)$")) return null;
             if (!(lp.contains("api") || lp.contains("ajax") || lp.contains("getcomplexarticlelist") || lp.contains("/complex/"))) return null;
 
             c = (HttpURLConnection) new URL(url).openConnection();
@@ -382,7 +382,13 @@ public class MainActivity extends Activity {
             else hideOverlay();
             return;
         }
-        super.onBackPressed();
+        if (app == null) { super.onBackPressed(); return; }
+        // 화면 안 그래프 창이 열려 있으면 그것부터 닫는다
+        app.evaluateJavascript("window.__back ? window.__back() : false", new android.webkit.ValueCallback<String>() {
+            @Override public void onReceiveValue(String v) {
+                if (!"true".equals(v)) finish();
+            }
+        });
     }
 
     private void callJs(final String js) {

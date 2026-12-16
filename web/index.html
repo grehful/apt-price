@@ -27,6 +27,21 @@
   <p class="note">가격은 네이버 부동산에 올라온 매물 호가 범위예요(실거래가 아님). 실거래가와 매물 상세는 ‘네이버에서 보기’로 확인하세요.</p>
 </div>
 
+<section id="graph" hidden>
+  <div class="gbar"><button id="gClose" class="gx" aria-label="닫기">←</button><h2 id="gTitle"></h2></div>
+  <div class="gbody">
+    <div class="chips" id="gPys"></div>
+    <div class="chips" id="gTrades"></div>
+    <p class="glabel">최근 3개월 추이</p>
+    <svg id="gSvg" role="img" aria-label="최근 3개월 가격 추이"></svg>
+    <div class="legend"><span><i class="lg-ask"></i>매물 호가 중간값</span><span><i class="lg-deal"></i>실거래</span></div>
+    <div id="gEmpty" class="st" hidden></div>
+    <div id="gSum" class="gsum"></div>
+    <div id="gList" class="glist"></div>
+    <button id="gNaver" class="nv wide">네이버에서 실거래가 보기</button>
+  </div>
+</section>
+
 <script src="naver.js"></script>
 <script src="app.js"></script>
 </body>
