@@ -294,7 +294,8 @@
       else shown++;
     }
     if (!document.body) return;
-    if (!document.body.contains(bar)) document.body.appendChild(bar);
+    // 화면 아래 빨간 안내 버튼은 띄우지 않는다 (불편하다는 요청)
+    if (bar.parentNode) bar.parentNode.removeChild(bar);
     var label = want.join('·') + '평형';
     var net = window.__aptNet || 0;
     bar.style.display = '';
