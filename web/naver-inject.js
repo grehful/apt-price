@@ -5,7 +5,7 @@
 (function () {
   if (!window.__aptHooked) {
     window.__aptHooked = true;
-    var want = /article|real|price|deal|trade|graph|chart/i;
+    var want = /article|real|price|deal|trade|graph|chart|tax|public|official|pblntf/i;
     var send = function (u, t) {
       try {
         if (typeof t === 'string' && t.length < 3000000 && /^\s*[\[{]/.test(t) && want.test(u) && window.LandSpy) {
@@ -61,6 +61,53 @@
         if (s) { if (!isOn(s)) s.click(); done.sim = true; }
       }
     }, 500);
+  }
+
+  // ---- 화면에 보이는 공시가격·보유세를 앱에 기록 ----
+  if (!window.__aptTax) {
+    var LABELS = [['gongsi', /^공시\s?가(격)?/], ['prop', /^재산세/], ['jong', /^(종합부동산세|종부세)/], ['total', /^(총\s?)?보유세/]];
+    var MONEY = /(\d[\d,]*(?:\.\d+)?\s*억(?:\s*[\d,]+)?(?:\s*만)?\s*원?|\d[\d,]*\s*만\s*원|\d[\d,]{3,}\s*원)/;
+    var lastTax = '', taxTimer = null;
+    var scanTax = function () {
+      if (!document.body || !window.LandSpy || !window.LandSpy.taxInfo) return;
+      var got = {}, area = null, n = 0;
+      var els = document.body.querySelectorAll('dt,dd,th,td,span,div,strong,em,p,li,label,b,h3,h4');
+      for (var i = 0; i < els.length; i++) {
+        var el = els[i], x = text(el);
+        if (!x || x.length > 30) continue;
+        for (var j = 0; j < LABELS.length; j++) {
+          var k = LABELS[j][0];
+          if (got[k] != null || !LABELS[j][1].test(x)) continue;
+          var lab = x.match(LABELS[j][1])[0];
+          var cand = [x.slice(lab.length)];
+          if (el.nextElementSibling) cand.push(text(el.nextElementSibling));
+          if (el.parentElement) cand.push(text(el.parentElement).replace(x, ''));
+          for (var c = 0; c < cand.length; c++) {
+            if (cand[c].length > 60) continue;
+            var m = cand[c].match(MONEY);
+            if (!m) continue;
+            got[k] = m[1]; n++;
+            for (var a = el, d = 0; a && d < 7 && !area; a = a.parentElement, d++) {
+              var tx = text(a);
+              if (tx.length > 600) break;
+              var am = tx.match(/[\d.]+\s*[A-Z]?\s*\/\s*[\d.]+\s*[A-Z]?\s*(㎡|m²|m2)/) || tx.match(/전용\s*(면적)?\s*[\d.]+/) || tx.match(/[\d.]+\s*[A-Z]{0,2}\s*(㎡|m²|m2)/);
+              if (am) area = am[0];
+            }
+            break;
+          }
+        }
+      }
+      if (!n) return;
+      got.area = area;
+      var key = JSON.stringify(got);
+      if (key === lastTax) return;
+      lastTax = key;
+      window.LandSpy.taxInfo(key);
+    };
+    window.__aptTax = scanTax;
+    new MutationObserver(function () { clearTimeout(taxTimer); taxTimer = setTimeout(scanTax, 700); })
+      .observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+    setTimeout(scanTax, 800);
   }
 
   // ---- 고른 평형 매물만 보이기: 화면의 매물 카드마다 면적을 읽어서 다른 평형은 숨긴다 ----

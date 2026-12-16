@@ -12,6 +12,48 @@
   const busy = {};
   const session = {}; // 네이버 화면을 열어 둔 동안 모은 매물 {id: Map}
   const sessionDeals = {}; // 아직 목록에 없는 단지의 실거래 {id: [...]}
+  const sessionTax = {};   // 아직 목록에 없는 단지의 네이버 공시가격·보유세 {id: [...]}
+
+  // 면적 글자 → {ex, sup}.  "109/84㎡", "전용 84.9", "84A㎡", "115㎡"
+  function areaOf(t) {
+    const s = String(t || '');
+    let m = s.match(/([\d.]+)\s*[A-Z]?\s*\/\s*([\d.]+)/);
+    if (m) return { ex: parseFloat(m[2]), sup: parseFloat(m[1]) };
+    m = s.match(/전용\s*(면적)?\s*([\d.]+)/);
+    if (m) return { ex: parseFloat(m[2]), sup: null };
+    m = s.match(/([\d.]+)/);
+    if (m) { const n = parseFloat(m[1]); return n > 100 ? { ex: null, sup: n } : { ex: n, sup: null }; }
+    return null;
+  }
+
+  // 네이버 공시가격·보유세 기록: it.ntax = {33: {gongsi, prop, jong, total, at}, '?': {...}}
+  function mergeTax(it, rows) {
+    it.ntax = it.ntax || {};
+    for (const r of rows) {
+      const b = (r.ex || r.sup) ? Naver.bandOf({ ex: r.ex || null, sup: r.sup || null }) : '?';
+      if (b == null) continue;
+      const cur = it.ntax[b] || {};
+      for (const k of ['gongsi', 'prop', 'jong', 'total']) if (r[k] != null) cur[k] = r[k];
+      cur.at = Date.now();
+      it.ntax[b] = cur;
+    }
+  }
+  function applyTax(cid, rows) {
+    if (!rows.length) return;
+    const it = items.find(x => x.id === cid);
+    if (it) { mergeTax(it, rows); save(); render(); }
+    else sessionTax[cid] = (sessionTax[cid] || []).concat(rows);
+  }
+
+  // 네이버 화면에 보인 공시가격·보유세 (글자에서 읽은 값)
+  window.__taxInfo = (cid, json) => {
+    if (!cid) return;
+    let o; try { o = JSON.parse(json); } catch (e) { return; }
+    const a = areaOf(o.area) || {};
+    const row = { ex: a.ex || null, sup: a.sup || null };
+    for (const k of ['gongsi', 'prop', 'jong', 'total']) if (o[k]) row[k] = Naver.money(o[k], k !== 'gongsi');
+    applyTax(cid, [row]);
+  };
   const DAY = 86400000;
   const naverUrl = id => `${M}/complex/info/${id}?tradTpCd=A1&ptpNo=&bildNo=&articleListYN=Y`;
   const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
@@ -69,6 +111,7 @@
       if (it) { mergeDeals(it, deals); save(); render(); if (graphId === cid) drawGraph(); }
       else sessionDeals[cid] = (sessionDeals[cid] || []).concat(deals);
     }
+    applyTax(cid, Naver.extractTax(j));
     const arts = Naver.extract(j);
     if (!arts.length) return;
     const m = session[cid] || (session[cid] = new Map());
@@ -110,6 +153,7 @@
     const it = { id, name, pys, added: Date.now() };
     if (arts) { it.arts = arts.slice(0, MAX_ARTS); it.at = Date.now(); it.src = '네이버 화면'; record(it); }
     if (sessionDeals[id]) { mergeDeals(it, sessionDeals[id]); delete sessionDeals[id]; }
+    if (sessionTax[id]) { mergeTax(it, sessionTax[id]); delete sessionTax[id]; }
     items.unshift(it); save(); render();
     if (!arts) refresh(it);
   }
@@ -221,17 +265,37 @@
     </article>`;
   }
 
-  // 보유세 (중층 기준, 추정)
+  // 보유세: 네이버에서 본 값이 있으면 그 값, 없으면 중층 기준 추정
+  function taxRow(it, py) {
+    const nt = it.ntax || {};
+    const n = nt[py] || (it.pys.length === 1 ? nt['?'] : null);
+    if (n && (n.prop != null || n.jong != null || n.total != null)) {
+      const prop = n.prop, jong = n.jong;
+      const total = n.total ?? ((prop ?? 0) + (jong ?? 0));
+      return { py, src: 'naver', gongsi: n.gongsi, prop, jong, total, at: n.at };
+    }
+    if (n && n.gongsi) {
+      const t = Naver.holdingTax(n.gongsi * 10000, oneHouse);
+      return { py, src: 'gongsi', gongsi: n.gongsi, prop: Math.round(t.prop / 10000), jong: Math.round(t.jong / 10000), total: Math.round(t.total / 10000), at: n.at };
+    }
+    const r = it.arts ? Naver.midFloorTax(it.arts, py, oneHouse) : null;
+    if (!r) return null;
+    return { py, src: 'est', gongsi: Math.round(r.gongsi / 10000), prop: Math.round(r.tax.prop / 10000), jong: Math.round(r.tax.jong / 10000), total: Math.round(r.tax.total / 10000), mid: r };
+  }
+
   function taxBlock(it) {
-    const rows = it.pys.slice().sort((a, b) => a - b).map(py => Naver.midFloorTax(it.arts, py, oneHouse)).filter(Boolean);
+    const rows = it.pys.slice().sort((a, b) => a - b).map(py => taxRow(it, py)).filter(Boolean);
     const own = `<div class="chips own"><button type="button" class="chip${oneHouse ? ' on' : ''}" data-own="one">1세대 1주택</button><button type="button" class="chip${!oneHouse ? ' on' : ''}" data-own="multi">다주택</button></div>`;
-    if (!rows.length) return `<section class="tax"><h3>보유세 <small>중층 기준 추정</small></h3>${own}<div class="st">고른 평형의 매매 매물이 없어 계산할 수 없어요.</div></section>`;
-    return `<section class="tax"><h3>보유세 <small>중층 기준 추정 · 연간</small></h3>${own}
-      <table><thead><tr><th>평형</th><th>추정 공시가</th><th>재산세</th><th>종부세</th><th>합계</th></tr></thead><tbody>${rows.map(r =>
-        `<tr><td><b>${r.py}평형</b><i>${r.midOnly ? '중층' : '전체 층'} ${esc(Naver.fmt(r.price))} · ${r.n}건</i></td>
-         <td>${esc(manWon(r.gongsi))}</td><td>${esc(manWon(r.tax.prop))}</td><td>${r.tax.jong ? esc(manWon(r.tax.jong)) : '없음'}</td>
-         <td><b>${esc(manWon(r.tax.total))}</b></td></tr>`).join('')}</tbody></table>
-      <p class="st">중층 매매 호가 중간값 × 69%(2026년 공시가격 현실화율)로 공시가격을 추정해 2026년 세율로 계산했어요. 재산세에는 도시지역분·지방교육세, 종부세에는 농어촌특별세가 포함돼요. 세부담 상한, 고령자·장기보유 공제는 빠져 있어서 실제 고지액과 다를 수 있어요.</p></section>`;
+    const head = `<h3>보유세 <small>연간</small></h3>${own}`;
+    if (!rows.length) return `<section class="tax">${head}<div class="st">아직 값이 없어요. ‘네이버에서 보기’에서 이 단지의 공시가격이나 보유세가 나오는 부분을 열면 자동으로 기록돼요.</div></section>`;
+    const f = v => v == null ? '-' : v === 0 ? '없음' : esc(Naver.fmt(v));
+    const label = r => r.src === 'naver' ? `네이버 · ${esc(when(r.at).split(' ')[0])}` : r.src === 'gongsi' ? '네이버 공시가로 계산' : `추정 · ${r.mid.midOnly ? '중층' : '전체 층'} ${esc(Naver.fmt(r.mid.price))}`;
+    const anyEst = rows.some(r => r.src !== 'naver');
+    return `<section class="tax">${head}
+      <table><thead><tr><th>평형</th><th>공시가격</th><th>재산세</th><th>종부세</th><th>합계</th></tr></thead><tbody>${rows.map(r =>
+        `<tr><td><b>${r.py}평형</b><i class="${r.src === 'naver' ? 'nvsrc' : ''}">${label(r)}</i></td>
+         <td>${f(r.gongsi)}</td><td>${f(r.prop)}</td><td>${f(r.jong)}</td><td><b>${f(r.total)}</b></td></tr>`).join('')}</tbody></table>
+      <p class="st">‘네이버’ 표시는 앱 안 네이버 화면에서 읽어 기록한 값이에요. ${anyEst ? '나머지는 중층 매매 호가 중간값 × 69%(2026년 공시가격 현실화율)로 공시가격을 추정해 2026년 세율로 계산한 값이라 실제와 다를 수 있어요. ' : ''}‘네이버에서 보기’에서 공시가격이나 보유세 부분을 열면 그 값으로 바뀌어요.</p></section>`;
   }
 
   $('#pyForm').addEventListener('click', e => {

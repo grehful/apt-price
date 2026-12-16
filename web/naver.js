@@ -246,12 +246,58 @@
     return { py, price: m, n: use.length, midOnly: mid.length > 0, gongsi, tax: holdingTax(gongsi, oneHouse) };
   }
 
+  // ---- 네이버가 보여주는 공시가격·보유세 ----
+  // 돈 글자 → 만원.  "17억 2,500만원", "406만원", "4,060,000원", 172500(만원), 1725000000(원)
+  function money(v, isTax) {
+    if (typeof v === 'number') {
+      if (!isFinite(v) || v <= 0) return null;
+      if (isTax) return v > 100000 ? Math.round(v / 10000) : v;
+      return v >= 1e7 ? Math.round(v / 10000) : v;
+    }
+    const s = String(v ?? '').replace(/\s/g, '');
+    if (/^[\d,]+원$/.test(s)) { const n = Number(s.replace(/[,원]/g, '')); return n > 0 ? Math.round(n / 10000) : null; }
+    return parsePrice(s.replace(/원$/, ''));
+  }
+
+  const TAXKEY = {
+    gongsi: /publicPrice|officialPrice|pblntf|gongsi|publishPrice|announcedPrice|공시가/i,
+    prop: /propertyTax|jaesan|재산세/i,
+    jong: /comprehensive|jongbu|realEstateTax|종부세|종합부동산세/i,
+    total: /holdingTax|totalTax|보유세/i,
+  };
+
+  // 아무 모양의 JSON에서 공시가격·세금 값 찾기 → [{ex, sup, gongsi, prop, jong, total}]
+  function extractTax(json) {
+    const out = [];
+    (function walk(v, ctx, d) {
+      if (d > 9 || !v || typeof v !== 'object') return;
+      if (Array.isArray(v)) { for (const x of v) walk(x, ctx, d + 1); return; }
+      const f = Object.assign({}, v, v.spaceInfo || {});
+      const c = { ex: num(pick(f, EX)) || ctx.ex, sup: num(pick(f, SUP)) || ctx.sup };
+      const row = { ex: c.ex || null, sup: c.sup || null };
+      let hit = false;
+      for (const k in v) {
+        const val = v[k];
+        if (val == null || typeof val === 'object') continue;
+        for (const t in TAXKEY) {
+          if (row[t] == null && TAXKEY[t].test(k)) {
+            const m = money(val, t !== 'gongsi');
+            if (m != null && m > 0) { row[t] = m; hit = true; }
+          }
+        }
+      }
+      if (hit) out.push(row);
+      for (const k in v) walk(v[k], c, d + 1);
+    })(json, { ex: NaN, sup: NaN }, 0);
+    return out;
+  }
+
   // 페이지 제목 "잠실엘스 : 네이버페이 부동산" → "잠실엘스"
   function cleanTitle(t) {
     return String(t || '').split(/\s[:|\-–]\s/)[0].replace(/\s*-?\s*네이버.*$/, '').trim();
   }
 
-  const api = { PYS, findComplexId, parsePrice, fmt, extract, extractDeals, median, snapshot, hasMore, bandOf, summarize, cleanTitle, holdingTax, midFloorTax, REAL_RATIO };
+  const api = { money, extractTax, PYS, findComplexId, parsePrice, fmt, extract, extractDeals, median, snapshot, hasMore, bandOf, summarize, cleanTitle, holdingTax, midFloorTax, REAL_RATIO };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Naver = api;
 })(this);

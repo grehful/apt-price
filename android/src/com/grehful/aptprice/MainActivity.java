@@ -272,7 +272,7 @@ public class MainActivity extends Activity {
             String path = req.getUrl().getPath();
             if (!isNaver(url) || path == null) return null;
             String lp = path.toLowerCase();
-            if (!lp.matches(".*(article|real|price|deal|trade|graph|chart).*") || lp.matches(".*\\.(js|css|png|jpe?g|gif|svg|webp|woff2?|html?)$")) return null;
+            if (!lp.matches(".*(article|real|price|deal|trade|graph|chart|tax|public|official|pblntf).*") || lp.matches(".*\\.(js|css|png|jpe?g|gif|svg|webp|woff2?|html?)$")) return null;
             if (!(lp.contains("api") || lp.contains("ajax") || lp.contains("getcomplexarticlelist") || lp.contains("/complex/"))) return null;
 
             c = (HttpURLConnection) new URL(url).openConnection();
@@ -462,6 +462,13 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public boolean filterOn() { return filterOn; }
+
+        @JavascriptInterface
+        public void taxInfo(String json) {
+            if (json == null || json.length() > 2000) return;
+            String id = currentId;
+            callJs("window.__taxInfo&&window.__taxInfo(" + JSONObject.quote(id == null ? "" : id) + "," + JSONObject.quote(json) + ")");
+        }
 
         @JavascriptInterface
         public void setFilter(boolean on) { filterOn = on; }

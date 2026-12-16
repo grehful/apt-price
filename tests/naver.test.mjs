@@ -121,3 +121,16 @@ test('중층 기준 보유세', () => {
   assert.equal(r.gongsi, Math.round(25.5e8 * 0.69 / 1e6) * 1e6);
   assert.equal(N.midFloorTax(arts, 25, true), null);
 });
+
+test('네이버 공시가격·보유세 값 읽기', () => {
+  assert.equal(N.money('17억 2,500만원'), 172500);
+  assert.equal(N.money('406만원', true), 406);
+  assert.equal(N.money('4,060,000원', true), 406);
+  assert.equal(N.money(1725000000), 172500);
+  assert.equal(N.money(4060000, true), 406);
+  const t = N.extractTax({ result: { exclusiveArea: 84.9, publicPrice: 1725000000, tax: { propertyTax: 4060000, comprehensiveRealEstateTax: 1250000, totalHoldingTax: 5310000 } } });
+  assert.equal(t.length, 2);
+  assert.deepEqual([t[0].gongsi, t[0].ex], [172500, 84.9]);
+  assert.deepEqual([t[1].prop, t[1].jong, t[1].total, t[1].ex], [406, 125, 531, 84.9]);
+  assert.equal(N.extractTax({ list: [{ articleNo: 1, dealPrice: 5 }] }).length, 0);
+});
