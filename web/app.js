@@ -217,7 +217,7 @@
         const sale = b ? '<span class="spin"></span>' : r ? `<b>${esc(shortRange(r.sale))}</b>` : '<i>-</i>';
         const jeon = b ? '' : r ? esc(shortRange(r.jeonse)) : '<i>-</i>';
         const tr = b ? null : taxRow(it, py);
-        const tax = b ? '' : tr && tr.total != null ? esc(Naver.fmt(tr.total)) + (tr.src === 'naver' ? '' : '<i>추정</i>') : '<i>-</i>';
+        const tax = b ? '' : tr && tr.total != null ? esc(Naver.fmt(tr.total)) : '<i>-</i>';
         const sub = `${py}평형${it.pys.length > 1 ? ' 외' : ''}${it.at ? ' · ' + esc(when(it.at).split(' ')[0]) : it.err ? ' · 시세 없음' : ''}`;
         return `<tr data-id="${esc(it.id)}"><td><b class="nm">${esc(it.name)}</b><i>${sub}</i></td><td>${sale}</td><td>${jeon}</td><td>${tax}</td><td class="chev">›</td></tr>`;
       }).join('')}</tbody></table>`;
