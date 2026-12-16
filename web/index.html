@@ -10,7 +10,7 @@
 <header>
   <div class="wrap">
     <h1>관심 단지 시세</h1>
-    <p>네이버 부동산 매물 호가를 평형별로 모아 보여줘요</p>
+    <p>네이버 부동산 매물 호가를 고른 평형(유사평형 묶음)별로 보여줘요</p>
   </div>
 </header>
 
@@ -18,6 +18,7 @@
   <form id="f" autocomplete="off">
     <input id="nm" placeholder="단지명 (예: 잠실엘스)" required maxlength="40" aria-label="단지명" enterkeyhint="search">
     <button type="submit" id="addBtn">추가</button>
+    <div class="chips" id="pyForm" aria-label="평형"></div>
   </form>
   <button id="browse" class="ghost wide">네이버 부동산에서 찾아 추가</button>
   <div id="msg" class="msg" hidden></div>

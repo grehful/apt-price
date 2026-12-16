@@ -22,7 +22,7 @@ rm -rf "$OUT"
 mkdir -p "$OUT/gen" "$OUT/classes" "$OUT/assets/www"
 
 echo "== 웹 화면 복사"
-cp "$ROOT"/web/{index.html,app.js,naver.js,style.css} "$OUT/assets/www/"
+cp "$ROOT"/web/{index.html,app.js,naver.js,naver-inject.js,style.css} "$OUT/assets/www/"
 
 echo "== 리소스 (R.java)"
 aapt package -f -m -J "$OUT/gen" -M "$HERE/AndroidManifest.xml" -S "$HERE/res" -I "$SDK"

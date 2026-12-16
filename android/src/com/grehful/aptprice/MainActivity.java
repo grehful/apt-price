@@ -55,6 +55,9 @@ public class MainActivity extends Activity {
     private LinearLayout overlay;
     private TextView addBtn;
     private TextView titleView;
+    private volatile String currentId;
+    private String pysJs = "[]";
+    private String injectJs;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -201,6 +204,7 @@ public class MainActivity extends Activity {
         ns.setAllowFileAccess(false);
         ns.setAllowContentAccess(false);
         CookieManager.getInstance().setAcceptThirdPartyCookies(naver, true);
+        naver.addJavascriptInterface(new Spy(), "LandSpy");
         naver.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, String url) {
@@ -208,13 +212,20 @@ public class MainActivity extends Activity {
             }
 
             @Override
+            public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
+                return proxyArticleApi(req);
+            }
+
+            @Override
             public void doUpdateVisitedHistory(WebView view, String url, boolean isReload) {
                 updateAddButton(url);
+                inject(url);
             }
 
             @Override
             public void onPageFinished(WebView view, String url) {
                 updateAddButton(url);
+                inject(url);
             }
         });
         box.addView(naver, new LinearLayout.LayoutParams(-1, 0, 1f));
@@ -237,8 +248,94 @@ public class MainActivity extends Activity {
         return m.find() ? m.group(1) : null;
     }
 
+    private void inject(String url) {
+        if (!isNaver(url)) return;
+        if (injectJs == null) {
+            try {
+                injectJs = readAll(getAssets().open("www/naver-inject.js"));
+            } catch (IOException e) {
+                injectJs = "";
+            }
+        }
+        naver.evaluateJavascript("window.__aptPys=" + pysJs + ";" + injectJs, null);
+    }
+
+    /** 네이버 화면이 GET으로 불러오는 매물 목록 API를 대신 받아서, 화면에 넘기고 앱에도 복사한다. */
+    private WebResourceResponse proxyArticleApi(WebResourceRequest req) {
+        HttpURLConnection c = null;
+        try {
+            if (!"GET".equalsIgnoreCase(req.getMethod())) return null;
+            String url = req.getUrl().toString();
+            String path = req.getUrl().getPath();
+            if (!isNaver(url) || path == null) return null;
+            String lp = path.toLowerCase();
+            if (!lp.contains("article") || lp.matches(".*\\.(js|css|png|jpe?g|gif|svg|webp|woff2?|html?)$")) return null;
+            if (!(lp.contains("api") || lp.contains("ajax") || lp.contains("getcomplexarticlelist") || lp.contains("/complex/"))) return null;
+
+            c = (HttpURLConnection) new URL(url).openConnection();
+            c.setInstanceFollowRedirects(true);
+            c.setConnectTimeout(10000);
+            c.setReadTimeout(15000);
+            for (Map.Entry<String, String> h : req.getRequestHeaders().entrySet()) {
+                String k = h.getKey();
+                if (k == null || k.equalsIgnoreCase("Accept-Encoding")) continue;
+                c.setRequestProperty(k, h.getValue());
+            }
+            String cookie = CookieManager.getInstance().getCookie(url);
+            if (cookie != null) c.setRequestProperty("Cookie", cookie);
+            int code = c.getResponseCode();
+            if (code < 200 || code >= 300) return null; // 실패하면 WebView가 직접 다시 받게 둔다
+            byte[] data = readBytes(c.getInputStream());
+
+            Map<String, String> headers = new HashMap<>();
+            for (Map.Entry<String, java.util.List<String>> h : c.getHeaderFields().entrySet()) {
+                String k = h.getKey();
+                if (k == null || h.getValue() == null || h.getValue().isEmpty()) continue;
+                String lk = k.toLowerCase();
+                if (lk.equals("content-encoding") || lk.equals("content-length") || lk.equals("transfer-encoding")) continue;
+                if (lk.equals("set-cookie")) {
+                    for (String v : h.getValue()) CookieManager.getInstance().setCookie(url, v);
+                    continue;
+                }
+                headers.put(k, h.getValue().get(0));
+            }
+            String ct = c.getContentType();
+            String mime = ct == null ? "application/json" : ct.split(";")[0].trim();
+            if (mime.contains("json") || mime.startsWith("text/")) {
+                forwardCapture(url, new String(data, "UTF-8"));
+            }
+            String msg = c.getResponseMessage();
+            return new WebResourceResponse(mime, "utf-8", code, (msg == null || msg.isEmpty()) ? "OK" : msg,
+                    headers, new ByteArrayInputStream(data));
+        } catch (Throwable e) {
+            return null;
+        } finally {
+            if (c != null) c.disconnect();
+        }
+    }
+
+    private void forwardCapture(String url, String body) {
+        if (body == null || body.length() > 3000000) return;
+        String t = body.trim();
+        if (!(t.startsWith("{") || t.startsWith("["))) return;
+        String id = complexId(url);
+        if (id == null) id = currentId;
+        callJs("window.__captured(" + JSONObject.quote(id == null ? "" : id) + "," + JSONObject.quote(url) + ","
+                + JSONObject.quote(body) + ")");
+    }
+
+    /** 네이버 화면 안의 스크립트가 불러온 매물 목록을 넘겨준다. */
+    private final class Spy {
+        @JavascriptInterface
+        public void capture(String url, String body) {
+            if (url != null && isNaver(url)) forwardCapture(url, body);
+        }
+    }
+
     private void updateAddButton(String url) {
-        boolean ok = complexId(url) != null;
+        String found = complexId(url);
+        if (found != null) currentId = found;
+        boolean ok = found != null;
         addBtn.setEnabled(ok);
         addBtn.setAlpha(ok ? 1f : 0.4f);
         String t = naver.getTitle();
@@ -253,8 +350,19 @@ public class MainActivity extends Activity {
         hideOverlay();
     }
 
-    private void showOverlay(String url) {
+    private void showOverlay(String url, String cid, String pys) {
         if (!isNaver(url)) return;
+        currentId = (cid == null || cid.isEmpty()) ? null : cid;
+        StringBuilder b = new StringBuilder("[");
+        if (pys != null) {
+            for (String p : pys.split(",")) {
+                String d = p.replaceAll("[^0-9]", "");
+                if (d.isEmpty()) continue;
+                if (b.length() > 1) b.append(',');
+                b.append(d);
+            }
+        }
+        pysJs = b.append(']').toString();
         titleView.setText("네이버 부동산");
         updateAddButton(url);
         overlay.setVisibility(View.VISIBLE);
@@ -314,6 +422,18 @@ public class MainActivity extends Activity {
                 + JSONObject.quote(finalUrl) + ")");
     }
 
+    private static byte[] readBytes(InputStream in) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buf = new byte[16384];
+        int n;
+        try {
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+        } finally {
+            in.close();
+        }
+        return out.toByteArray();
+    }
+
     private static String readAll(InputStream in) throws IOException {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         byte[] buf = new byte[16384];
@@ -348,9 +468,9 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
-        public void openNaver(final String url) {
+        public void openNaver(final String url, final String cid, final String pys) {
             runOnUiThread(new Runnable() {
-                @Override public void run() { showOverlay(url); }
+                @Override public void run() { showOverlay(url, cid, pys); }
             });
         }
     }

@@ -8,6 +8,7 @@ test('가격 해석', () => {
   assert.equal(N.parsePrice('9억'), 90000);
   assert.equal(N.parsePrice('8,500'), 8500);
   assert.equal(N.parsePrice(33000), 33000);
+  assert.equal(N.parsePrice(1250000000), 125000);
   assert.equal(N.parsePrice('협의'), null);
   assert.equal(N.fmt(125000), '12.5억');
   assert.equal(N.fmt(8500), '8,500만');
@@ -21,21 +22,41 @@ test('단지 번호 찾기', () => {
   assert.equal(N.findComplexId('https://m.land.naver.com/', 'nothing'), null);
 });
 
-test('평형별 요약', () => {
-  const list = N.articleList({ result: { moreDataYn: 'N', list: [
-    { tradTpCd: 'A1', tradTpNm: '매매', hanPrc: '25억', spc1: '109', spc2: '84.8' },
-    { tradTpCd: 'A1', tradTpNm: '매매', hanPrc: '26억 5,000', spc1: '109', spc2: '84.8' },
-    { tradTpCd: 'B1', tradTpNm: '전세', hanPrc: '12억', spc1: '109', spc2: '84.8' },
-    { tradTpCd: 'B2', tradTpNm: '월세', hanPrc: '1억', spc1: '79', spc2: '59.9' },
-    { tradTpCd: 'A1', tradTpNm: '매매', hanPrc: '19억', spc1: '79', spc2: '59.9' },
-  ] } });
-  const s = N.summarize(list);
-  assert.equal(s.length, 2);
-  assert.equal(s[0].label, '24평 · 전용 60㎡');
-  assert.equal(s[0].jeonse.range, '-');
+test('여러 응답 모양에서 매물 찾기', () => {
+  const mland = { result: { moreDataYn: 'N', list: [
+    { atclNo: '1', tradTpCd: 'A1', tradTpNm: '매매', hanPrc: '25억', spc1: '109', spc2: '84.8' },
+    { atclNo: '2', tradTpCd: 'B1', tradTpNm: '전세', hanPrc: '12억', spc1: '109', spc2: '84.8' },
+  ] } };
+  const newland = { articleList: [
+    { articleNo: '3', tradeTypeName: '매매', dealOrWarrantPrc: '19억', area1: 79, area2: 59 },
+    { articleNo: '4', tradeTypeName: '월세', dealOrWarrantPrc: '1억', area1: 79, area2: 59 },
+  ] };
+  const fin = { isSuccess: true, result: { list: [
+    { representativeArticleInfo: { articleNumber: '5', tradeType: 'A1', priceInfo: { dealPrice: 2200000000 }, spaceInfo: { supplySpace: 101, exclusiveSpace: 75.9 } } },
+  ] } };
+  assert.equal(N.extract(mland).length, 2);
+  assert.equal(N.extract(newland).length, 2);
+  const f = N.extract(fin);
+  assert.equal(f.length, 1);
+  assert.deepEqual([f[0].trade, f[0].price, f[0].ex], ['매매', 220000, 75.9]);
+});
+
+test('유사평형 묶음과 요약', () => {
+  assert.equal(N.bandOf({ ex: 59.9 }), 25);
+  assert.equal(N.bandOf({ ex: 74 }), 30);
+  assert.equal(N.bandOf({ ex: 84.9 }), 33);
+  assert.equal(N.bandOf({ ex: 114 }), null);
+  assert.equal(N.bandOf({ ex: null, sup: 109 }), 33);
+  const arts = [
+    { trade: '매매', price: 250000, ex: 84.8 }, { trade: '매매', price: 265000, ex: 84.9 },
+    { trade: '전세', price: 120000, ex: 84.8 }, { trade: '매매', price: 190000, ex: 59.9 },
+  ];
+  const s = N.summarize(arts, [33, 25]);
+  assert.deepEqual(s.map(r => r.py), [25, 33]);
   assert.equal(s[1].sale.range, '25억~26.5억');
-  assert.equal(s[1].sale.n, 2);
-  assert.equal(s[1].jeonse.range, '12억');
+  assert.equal(s[1].areas, '전용 85㎡');
+  assert.equal(s[1].jeonse.n, 1);
+  assert.equal(s[0].jeonse.range, '-');
 });
 
 test('제목 정리', () => {

@@ -9,7 +9,7 @@ button:disabled{opacity:.5}
 header{background:var(--acc);color:#fff;padding:calc(env(safe-area-inset-top) + 24px) 0 26px}
 header h1{margin:0 0 4px;font-size:30px;line-height:1.1;font-weight:900;letter-spacing:-.02em}
 header p{margin:0;opacity:.9;font-size:14px}
-form{display:flex;gap:8px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:10px;margin:-14px 0 10px;position:relative;box-shadow:0 6px 20px rgb(0 0 0/.08)}
+form{display:flex;flex-wrap:wrap;gap:8px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:10px;margin:-14px 0 10px;position:relative;box-shadow:0 6px 20px rgb(0 0 0/.08)}
 form input{flex:1;min-height:44px;border:1px solid var(--line);border-radius:10px;padding:0 12px;background:var(--bg);color:var(--ink)}
 form button{background:var(--ink);color:var(--bg);border:0;font-weight:700}
 .ghost{background:transparent}
@@ -37,3 +37,7 @@ td i{font-style:normal;color:var(--mute);font-size:12px;margin-left:2px}
 .note{color:var(--mute);font-size:12px;padding:18px 0 calc(env(safe-area-inset-bottom) + 28px)}
 .spin{display:inline-block;width:14px;height:14px;border:2px solid var(--line);border-top-color:var(--acc);border-radius:50%;animation:r 1s linear infinite;vertical-align:-2px;margin-right:6px}
 @keyframes r{to{transform:rotate(360deg)}}
+.chips{display:flex;gap:6px;width:100%;margin-top:2px}
+.card .chips{margin-top:10px}
+.chip{flex:1;min-height:40px;border-radius:999px;font-size:15px;background:transparent;color:var(--mute)}
+.chip.on{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:700}
