@@ -70,11 +70,13 @@ td i{font-style:normal;color:var(--mute);font-size:12px;margin-left:2px}
 .glist .row i{font-style:normal;color:var(--mute);font-size:13px;margin-left:auto}
 table.sum{background:var(--panel);border:1px solid var(--line);border-radius:14px;border-collapse:separate;border-spacing:0;overflow:hidden;margin:0;table-layout:fixed}
 table.sum th{padding:10px 8px}
-table.sum th:nth-child(1){width:38%}table.sum th:nth-child(4){width:20px}
+table.sum{font-size:14px}table.sum th:nth-child(1){width:29%}table.sum th:nth-child(2){width:28%}table.sum th:nth-child(5){width:16px}
+table.sum td:nth-child(n+2){white-space:nowrap}
+table.sum th,table.sum td{padding-left:6px;padding-right:4px}
 table.sum td{padding:12px 8px;vertical-align:middle;cursor:pointer}
 table.sum tbody tr:last-child td{border-bottom:0}
 table.sum tbody tr:active td{background:var(--bg)}
-table.sum .nm{display:block;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+table.sum .nm{display:block;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 table.sum td i{display:block;margin:2px 0 0}
 table.sum .chev{color:var(--mute);font-size:22px;padding-left:0;text-align:right}
 .tax{margin-top:16px;padding-top:12px;border-top:2px solid var(--line)}

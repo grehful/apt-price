@@ -7,7 +7,7 @@
   const MAX_ARTS = 400;
   let items = load();
   let formPys = [33];
-  let oneHouse = (() => { try { return localStorage.getItem('apt-owner') !== 'multi'; } catch (e) { return true; } })();
+  const oneHouse = true; // 보유세는 1세대 1주택 기준
   const manWon = w => Naver.fmt(Math.round(w / 10000));
   const busy = {};
   const session = {}; // 네이버 화면을 열어 둔 동안 모은 매물 {id: Map}
@@ -189,10 +189,6 @@
     save(); render();
   }
 
-  async function refreshAll() {
-    for (const it of items) { await refresh(it); await sleep(500); }
-  }
-
   // ---- 화면 ----
   const chips = (pys, attr) => Naver.PYS.map(p =>
     `<button type="button" class="chip${pys.includes(p) ? ' on' : ''}" ${attr}="${p}" aria-pressed="${pys.includes(p)}">${p}평</button>`).join('');
@@ -210,19 +206,20 @@
   // ---- 첫 화면: 단지마다 한 줄 ----
   function render() {
     $('#cnt').textContent = items.length ? `${items.length}개 단지` : '';
-    $('#all').hidden = items.length < 1;
     const L = $('#list');
     if (!items.length) {
       L.innerHTML = '<div class="empty">아직 단지가 없어요.<br>단지명과 평형을 고르고 추가해 보세요.</div>';
     } else {
-      L.innerHTML = `<table class="sum"><thead><tr><th>단지</th><th>매매 호가</th><th>전세 호가</th><th></th></tr></thead><tbody>${items.map(it => {
+      L.innerHTML = `<table class="sum"><thead><tr><th>단지</th><th>매매 호가</th><th>전세 호가</th><th>보유세</th><th></th></tr></thead><tbody>${items.map(it => {
         const py = Math.max(...it.pys);
         const r = it.arts ? Naver.summarize(it.arts, [py])[0] : null;
         const b = busy[it.id];
         const sale = b ? '<span class="spin"></span>' : r ? `<b>${esc(shortRange(r.sale))}</b>` : '<i>-</i>';
         const jeon = b ? '' : r ? esc(shortRange(r.jeonse)) : '<i>-</i>';
+        const tr = b ? null : taxRow(it, py);
+        const tax = b ? '' : tr && tr.total != null ? esc(Naver.fmt(tr.total)) + (tr.src === 'naver' ? '' : '<i>추정</i>') : '<i>-</i>';
         const sub = `${py}평형${it.pys.length > 1 ? ' 외' : ''}${it.at ? ' · ' + esc(when(it.at).split(' ')[0]) : it.err ? ' · 시세 없음' : ''}`;
-        return `<tr data-id="${esc(it.id)}"><td><b class="nm">${esc(it.name)}</b><i>${sub}</i></td><td>${sale}</td><td>${jeon}</td><td class="chev">›</td></tr>`;
+        return `<tr data-id="${esc(it.id)}"><td><b class="nm">${esc(it.name)}</b><i>${sub}</i></td><td>${sale}</td><td>${jeon}</td><td>${tax}</td><td class="chev">›</td></tr>`;
       }).join('')}</tbody></table>`;
     }
     renderDetail();
@@ -254,7 +251,7 @@
         `<tr><td><b>${r.py}평형</b>${r.areas ? `<br><i>${esc(r.areas)}</i>` : ''}</td>
          <td><b>${esc(r.sale.range)}</b>${r.sale.n ? `<i>${r.sale.n}건</i>` : ''}</td>
          <td>${esc(r.jeonse.range)}${r.jeonse.n ? `<i>${r.jeonse.n}건</i>` : ''}</td></tr>`).join('')}</tbody></table>`;
-      body += `<div class="st">${esc(when(it.at))} 기준 · ${esc(it.src || '')} · 매물 ${it.arts.length}건 중 고른 평형만</div>`;
+      body += `<div class="st">${[esc(when(it.at)) + ' 기준', esc(it.src || ''), `매물 ${it.arts.length}건 중 고른 평형만`].filter(Boolean).join(' · ')}</div>`;
       body += taxBlock(it);
     }
     $('#dBody').innerHTML = `<article class="card" data-id="${esc(it.id)}">
@@ -285,8 +282,7 @@
 
   function taxBlock(it) {
     const rows = it.pys.slice().sort((a, b) => a - b).map(py => taxRow(it, py)).filter(Boolean);
-    const own = `<div class="chips own"><button type="button" class="chip${oneHouse ? ' on' : ''}" data-own="one">1세대 1주택</button><button type="button" class="chip${!oneHouse ? ' on' : ''}" data-own="multi">다주택</button></div>`;
-    const head = `<h3>보유세 <small>연간</small></h3>${own}`;
+    const head = `<h3>보유세 <small>연간 · 1세대 1주택 기준</small></h3>`;
     if (!rows.length) return `<section class="tax">${head}<div class="st">아직 값이 없어요. ‘네이버에서 보기’에서 이 단지의 공시가격이나 보유세가 나오는 부분을 열면 자동으로 기록돼요.</div></section>`;
     const f = v => v == null ? '-' : v === 0 ? '없음' : esc(Naver.fmt(v));
     const label = r => r.src === 'naver' ? `네이버 · ${esc(when(r.at).split(' ')[0])}` : r.src === 'gongsi' ? '네이버 공시가로 계산' : `추정 · ${r.mid.midOnly ? '중층' : '전체 층'} ${esc(Naver.fmt(r.mid.price))}`;
@@ -320,7 +316,6 @@
     } finally { btn.disabled = false; }
   });
   $('#browse').addEventListener('click', () => openNaver(M + '/', '', formPys));
-  $('#all').addEventListener('click', refreshAll);
   $('#list').addEventListener('click', e => {
     const tr = e.target.closest('tr[data-id]'); if (tr) openDetail(tr.dataset.id);
   });
@@ -333,12 +328,6 @@
       it.pys = it.pys.includes(p) ? it.pys.filter(x => x !== p) : it.pys.concat(p).sort();
       if (!it.pys.length) it.pys = [p];
       save(); render(); return;
-    }
-    const o = e.target.closest('[data-own]');
-    if (o) {
-      oneHouse = o.dataset.own === 'one';
-      try { localStorage.setItem('apt-owner', oneHouse ? 'one' : 'multi'); } catch (er) {}
-      renderDetail(); return;
     }
     const b = e.target.closest('[data-a]'); if (!b) return;
     if (b.dataset.a === 'go') refresh(it);
