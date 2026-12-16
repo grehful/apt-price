@@ -82,3 +82,42 @@ test('호가 기록', () => {
   const s = N.snapshot([{ trade: '매매', price: 100, ex: 84 }, { trade: '매매', price: 300, ex: 84 }, { trade: '전세', price: 50, ex: 84 }], [33, 25]);
   assert.deepEqual(s, [{ py: 33, s: 200, j: 50 }]);
 });
+
+test('층 구분', () => {
+  const a = N.extract({ list: [
+    { atclNo: '1', tradTpNm: '매매', hanPrc: '25억', spc2: '84', flrInfo: '12/25' },
+    { atclNo: '2', tradTpNm: '매매', hanPrc: '24억', spc2: '84', flrInfo: '저/25' },
+    { atclNo: '3', tradTpNm: '매매', hanPrc: '26억', spc2: '84', flrInfo: '22/25' },
+    { articleNo: '4', tradeTypeName: '매매', dealOrWarrantPrc: '25억', area2: 84, floorInfo: { targetFloor: 10, totalFloor: 20 } },
+  ] });
+  assert.deepEqual(a.map(x => x.lv), ['mid', 'low', 'high', 'mid']);
+});
+
+test('보유세 계산 (2026 기준)', () => {
+  // 기사 예: 공시가 39.24억 1주택 → 종부세 과표 16.344억, 산출세액 약 1524만원
+  const t = N.holdingTax(3924e6, true);
+  const tb2 = (3924e6 - 12e8) * 0.6;
+  assert.equal(Math.round(tb2), 1634400000);
+  // 재산세: 과표 = 39.24억 × 45% = 17.658억 → 57만 + (17.658억-3억)×0.4% = 6,433,200
+  // + 도시지역분 2,472,120 + 지방교육세 1,286,640
+  assert.equal(t.prop, Math.round((6433200 + 2472120 + 1286640) / 1000) * 1000);
+  assert.ok(t.jong > 1.2e7 && t.jong < 1.9e7, String(t.jong));
+  // 9억 이하 1주택: 특례세율, 종부세 없음
+  const s = N.holdingTax(5e8, true);
+  assert.equal(s.jong, 0);
+  // 과표 5억×44%=2.2억 → 12만 + 0.7억×0.2% = 26만, 도시 30.8만, 교육 5.2만
+  assert.equal(s.prop, 260000 + 308000 + 52000);
+});
+
+test('중층 기준 보유세', () => {
+  const arts = [
+    { trade: '매매', price: 250000, ex: 84, lv: 'mid' }, { trade: '매매', price: 240000, ex: 84, lv: 'low' },
+    { trade: '매매', price: 260000, ex: 84, lv: 'mid' }, { trade: '전세', price: 120000, ex: 84, lv: 'mid' },
+  ];
+  const r = N.midFloorTax(arts, 33, true);
+  assert.equal(r.price, 255000);
+  assert.equal(r.n, 2);
+  assert.equal(r.midOnly, true);
+  assert.equal(r.gongsi, Math.round(25.5e8 * 0.69 / 1e6) * 1e6);
+  assert.equal(N.midFloorTax(arts, 25, true), null);
+});

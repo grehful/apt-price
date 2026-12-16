@@ -7,6 +7,8 @@
   const MAX_ARTS = 400;
   let items = load();
   let formPys = [33];
+  let oneHouse = (() => { try { return localStorage.getItem('apt-owner') !== 'multi'; } catch (e) { return true; } })();
+  const manWon = w => Naver.fmt(Math.round(w / 10000));
   const busy = {};
   const session = {}; // 네이버 화면을 열어 둔 동안 모은 매물 {id: Map}
   const sessionDeals = {}; // 아직 목록에 없는 단지의 실거래 {id: [...]}
@@ -209,6 +211,7 @@
          <td><b>${esc(r.sale.range)}</b>${r.sale.n ? `<i>${r.sale.n}건</i>` : ''}</td>
          <td>${esc(r.jeonse.range)}${r.jeonse.n ? `<i>${r.jeonse.n}건</i>` : ''}</td></tr>`).join('')}</tbody></table>`;
       body += `<div class="st">${esc(when(it.at))} 기준 · ${esc(it.src || '')} · 매물 ${it.arts.length}건 중 고른 평형만</div>`;
+      body += taxBlock(it);
     }
     $('#dBody').innerHTML = `<article class="card" data-id="${esc(it.id)}">
       <div class="top"><div><small>단지번호 ${esc(it.id)} · 평형을 눌러 바꿀 수 있어요</small></div><button class="x" data-a="del" aria-label="삭제">×</button></div>
@@ -216,6 +219,19 @@
       ${body}
       <div class="acts"><button class="go" data-a="go" ${b ? 'disabled' : ''}>${it.arts ? '새로고침' : '시세 불러오기'}</button><button class="nv" data-a="nv">네이버에서 보기</button><button class="gr" data-a="gr">그래프로 보기</button></div>
     </article>`;
+  }
+
+  // 보유세 (중층 기준, 추정)
+  function taxBlock(it) {
+    const rows = it.pys.slice().sort((a, b) => a - b).map(py => Naver.midFloorTax(it.arts, py, oneHouse)).filter(Boolean);
+    const own = `<div class="chips own"><button type="button" class="chip${oneHouse ? ' on' : ''}" data-own="one">1세대 1주택</button><button type="button" class="chip${!oneHouse ? ' on' : ''}" data-own="multi">다주택</button></div>`;
+    if (!rows.length) return `<section class="tax"><h3>보유세 <small>중층 기준 추정</small></h3>${own}<div class="st">고른 평형의 매매 매물이 없어 계산할 수 없어요.</div></section>`;
+    return `<section class="tax"><h3>보유세 <small>중층 기준 추정 · 연간</small></h3>${own}
+      <table><thead><tr><th>평형</th><th>추정 공시가</th><th>재산세</th><th>종부세</th><th>합계</th></tr></thead><tbody>${rows.map(r =>
+        `<tr><td><b>${r.py}평형</b><i>${r.midOnly ? '중층' : '전체 층'} ${esc(Naver.fmt(r.price))} · ${r.n}건</i></td>
+         <td>${esc(manWon(r.gongsi))}</td><td>${esc(manWon(r.tax.prop))}</td><td>${r.tax.jong ? esc(manWon(r.tax.jong)) : '없음'}</td>
+         <td><b>${esc(manWon(r.tax.total))}</b></td></tr>`).join('')}</tbody></table>
+      <p class="st">중층 매매 호가 중간값 × 69%(2026년 공시가격 현실화율)로 공시가격을 추정해 2026년 세율로 계산했어요. 재산세에는 도시지역분·지방교육세, 종부세에는 농어촌특별세가 포함돼요. 세부담 상한, 고령자·장기보유 공제는 빠져 있어서 실제 고지액과 다를 수 있어요.</p></section>`;
   }
 
   $('#pyForm').addEventListener('click', e => {
@@ -253,6 +269,12 @@
       it.pys = it.pys.includes(p) ? it.pys.filter(x => x !== p) : it.pys.concat(p).sort();
       if (!it.pys.length) it.pys = [p];
       save(); render(); return;
+    }
+    const o = e.target.closest('[data-own]');
+    if (o) {
+      oneHouse = o.dataset.own === 'one';
+      try { localStorage.setItem('apt-owner', oneHouse ? 'one' : 'multi'); } catch (er) {}
+      renderDetail(); return;
     }
     const b = e.target.closest('[data-a]'); if (!b) return;
     if (b.dataset.a === 'go') refresh(it);

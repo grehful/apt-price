@@ -53,9 +53,30 @@
     const ex = num(pick(f, ['spc2', 'area2', 'exclusiveArea', 'exclusiveSpace', 'exclusiveSize']));
     const sup = num(pick(f, ['spc1', 'area1', 'supplyArea', 'supplySpace', 'supplySize']));
     if (price == null || price <= 0 || (!isFinite(ex) && !isFinite(sup))) return null;
+    const fl = floorOf(f);
     const id = pick(f, ['atclNo', 'articleNo', 'articleNumber', 'articleId']);
     const key = id != null ? String(id) : [trade, price, ex, sup, pick(f, ['flrInfo', 'floorInfo']) || ''].join('|');
-    return { key, trade, price, ex: isFinite(ex) ? ex : null, sup: isFinite(sup) ? sup : null };
+    return { key, trade, price, ex: isFinite(ex) ? ex : null, sup: isFinite(sup) ? sup : null, lv: fl };
+  }
+
+  // 층 정보 → 'low' | 'mid' | 'high' | null.  "12/25", "중/25", {targetFloor, totalFloor}
+  function floorOf(f) {
+    let cur, tot;
+    const fi = f.floorInfo;
+    if (fi && typeof fi === 'object') { cur = fi.targetFloor ?? fi.floor; tot = fi.totalFloor ?? fi.total; }
+    else {
+      const t = String(pick(f, ['flrInfo', 'floorInfo']) ?? '');
+      const m = t.match(/^\s*(\d+|고|중|저)\s*\/\s*(\d+)/);
+      if (m) { cur = m[1]; tot = m[2]; }
+      else { cur = pick(f, ['floor', 'targetFloor']); tot = pick(f, ['totalFloor', 'topFloor']); }
+    }
+    if (cur === '고') return 'high';
+    if (cur === '중') return 'mid';
+    if (cur === '저') return 'low';
+    const c = parseInt(cur, 10), n = parseInt(tot, 10);
+    if (!(c > 0) || !(n > 0) || c > n) return null;
+    const r = c / n;
+    return r < 1 / 3 ? 'low' : r > 2 / 3 ? 'high' : 'mid';
   }
 
   // 아무 모양의 JSON에서 매물들을 찾아낸다
@@ -179,12 +200,58 @@
     }).filter(r => r.s != null || r.j != null);
   }
 
+  // ---- 보유세 (2026년 기준, 추정) ----
+  // 금액 단위: 원.  공시가격 = 시세 × 현실화율 69% (2026년 공동주택)
+  const REAL_RATIO = 0.69;
+  const won = man => man * 10000;
+  function bracket(x, table) { // table: [[상한, 누적세액, 세율, 하한]...]
+    for (const [cap, base, rate, low] of table) if (x <= cap) return base + (x - low) * rate;
+    return 0;
+  }
+  const PROP_STD = [[6e7, 0, 0.001, 0], [1.5e8, 6e4, 0.0015, 6e7], [3e8, 1.95e5, 0.0025, 1.5e8], [Infinity, 5.7e5, 0.004, 3e8]];
+  const PROP_ONE = [[6e7, 0, 0.0005, 0], [1.5e8, 3e4, 0.001, 6e7], [3e8, 1.2e5, 0.002, 1.5e8], [Infinity, 4.2e5, 0.0035, 3e8]];
+  const JONG = [[3e8, 0, 0.005, 0], [6e8, 1.5e6, 0.007, 3e8], [12e8, 3.6e6, 0.01, 6e8], [25e8, 9.6e6, 0.013, 12e8],
+    [50e8, 2.65e7, 0.015, 25e8], [94e8, 6.4e7, 0.02, 50e8], [Infinity, 1.52e8, 0.027, 94e8]];
+
+  function holdingTax(gongsiWon, oneHouse) {
+    const g = gongsiWon;
+    const ratio = oneHouse ? (g <= 3e8 ? 0.43 : g <= 6e8 ? 0.44 : 0.45) : 0.6;
+    const tb = g * ratio;
+    const prop = bracket(tb, oneHouse && g <= 9e8 ? PROP_ONE : PROP_STD);
+    const city = tb * 0.0014;          // 도시지역분
+    const edu = prop * 0.2;            // 지방교육세
+    const ded = oneHouse ? 12e8 : 9e8; // 종부세 기본공제
+    let jong = 0;
+    if (g > ded) {
+      const tb2 = (g - ded) * 0.6;
+      const raw = bracket(tb2, JONG);
+      const dup = tb2 * ratio * 0.004; // 재산세 중복분 공제(근사)
+      jong = Math.max(0, raw - dup);
+    }
+    const rural = jong * 0.2;          // 농어촌특별세
+    const r = x => Math.round(x / 1000) * 1000;
+    const out = { prop: r(prop + city + edu), jong: r(jong + rural) };
+    out.total = out.prop + out.jong;
+    return out;
+  }
+
+  // 중층 매매 호가 중간값 → 추정 공시가격·보유세
+  function midFloorTax(arts, py, oneHouse) {
+    const sale = arts.filter(a => a.trade === '매매' && bandOf(a) === py);
+    const mid = sale.filter(a => a.lv === 'mid');
+    const use = mid.length ? mid : sale;
+    const m = median(use.map(a => a.price));
+    if (m == null) return null;
+    const gongsi = Math.round(won(m) * REAL_RATIO / 1e6) * 1e6;
+    return { py, price: m, n: use.length, midOnly: mid.length > 0, gongsi, tax: holdingTax(gongsi, oneHouse) };
+  }
+
   // 페이지 제목 "잠실엘스 : 네이버페이 부동산" → "잠실엘스"
   function cleanTitle(t) {
     return String(t || '').split(/\s[:|\-–]\s/)[0].replace(/\s*-?\s*네이버.*$/, '').trim();
   }
 
-  const api = { PYS, findComplexId, parsePrice, fmt, extract, extractDeals, median, snapshot, hasMore, bandOf, summarize, cleanTitle };
+  const api = { PYS, findComplexId, parsePrice, fmt, extract, extractDeals, median, snapshot, hasMore, bandOf, summarize, cleanTitle, holdingTax, midFloorTax, REAL_RATIO };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Naver = api;
 })(this);
