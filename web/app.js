@@ -661,45 +661,51 @@
     return `${esc(Naver.fmt(d.price))}<i>${t.getUTCFullYear() % 100}.${t.getUTCMonth() + 1}.${t.getUTCDate()}${d.floor ? ' · ' + esc(d.floor) + '층' : ''}</i>`;
   };
 
-  // 가격 범위 그림: 줄마다 최저~최고 막대, 점(하나하나), 중간값 세로선
-  function drawDist(A, B) {
-    const tr = cTrade;
-    const from = Date.now() - RANGES[cRange].days * DAY;
+  // 두 그래프가 같은 크기·같은 가격 눈금(y)을 쓰도록
+  const CH = 250, CT = 14, CB = 38;
+  let cScale = null;
+
+  // 범위 그림에 들어갈 줄: 단지별 매물(지금 올라온 것 전부)과 실거래(기간 내)
+  function distRows(A, B) {
+    const tr = cTrade, from = Date.now() - RANGES[cRange].days * DAY;
     const pricesOf = it => it ? (it.arts || []).filter(a => a.trade === tr && Naver.bandOf(a) === cPy).map(a => a.price) : [];
     const dealsOf = it => it ? dealsFor(it, cPy, tr).filter(x => x.t >= from).map(x => x.price) : [];
-    const rows = [
-      { name: A ? A.name : '', what: `${tr} 매물`, v: pricesOf(A), c: 'a' },
-      { name: B ? B.name : '', what: `${tr} 매물`, v: pricesOf(B), c: 'b' },
-      { name: A ? A.name : '', what: `${tr} 실거래`, v: dealsOf(A), c: 'a' },
-      { name: B ? B.name : '', what: `${tr} 실거래`, v: dealsOf(B), c: 'b' },
+    return [
+      { name: A ? A.name : '', what: '매물', v: pricesOf(A), c: 'a' },
+      { name: B ? B.name : '', what: '매물', v: pricesOf(B), c: 'b' },
+      { name: A ? A.name : '', what: '실거래', v: dealsOf(A), c: 'a' },
+      { name: B ? B.name : '', what: '실거래', v: dealsOf(B), c: 'b' },
     ].filter((r, i) => i < 2 || r.v.length);
-    $('#cDistLabel').textContent = `${cPy}평형 ${tr} 가격 범위`;
+  }
+
+  // 가격 범위 그림: 추이 그래프와 같은 방향 (세로 = 가격). 칸마다 최저~최고 세로 막대, 점(하나하나), 중간값 가로선
+  function drawDist(A, B) {
+    const rows = distRows(A, B);
+    $('#cDistLabel').textContent = `${cPy}평형 ${cTrade} 가격 범위 (지금 매물${rows.length > 2 ? ' · 실거래' : ''})`;
     const svg = $('#cDist');
     while (svg.firstChild) svg.removeChild(svg.firstChild);
-    const W = svg.clientWidth || 340, RH = 46, T = 6, H = T + rows.length * RH + 24, L = 12, Rr = 14;
+    const W = svg.clientWidth || 340, H = CH, L = 48, Rr = 12, T = CT, Bt = CB;
     svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.style.height = H + 'px';
     const el = (n, a, txt) => { const e = document.createElementNS(NS, n); for (const k in a) e.setAttribute(k, a[k]); if (txt != null) e.textContent = txt; svg.appendChild(e); return e; };
-    const all = [].concat(...rows.map(r => r.v));
-    if (!all.length) { el('text', { x: W / 2, y: H / 2, 'text-anchor': 'middle', class: 'sub' }, '이 평형의 매물이 없어요'); return; }
-    let lo = Math.min(...all), hi = Math.max(...all);
-    const pad = Math.max((hi - lo) * 0.08, 500); lo = Math.max(0, lo - pad); hi += pad;
-    const step = [1000, 2000, 2500, 5000, 10000, 20000, 50000].find(st => (hi - lo) / st <= 5) || 100000;
-    lo = Math.floor(lo / step) * step; hi = Math.ceil(hi / step) * step;
-    const x = v => L + (v - lo) / (hi - lo) * (W - L - Rr);
-    for (let v = lo; v <= hi + 1; v += step) {
-      el('line', { x1: x(v), x2: x(v), y1: T, y2: H - 20, class: 'grid' });
-      el('text', { x: x(v), y: H - 6, 'text-anchor': 'middle', class: 'ax' }, Naver.fmt(v));
+    const sc = cScale || { lo: 0, hi: 10000, step: 2000 };
+    const y = v => T + (1 - (v - sc.lo) / (sc.hi - sc.lo)) * (H - T - Bt);
+    for (let v = sc.lo; v <= sc.hi + 1; v += sc.step) {
+      el('line', { x1: L, x2: W - Rr, y1: y(v), y2: y(v), class: 'grid' });
+      el('text', { x: L - 6, y: y(v) + 4, 'text-anchor': 'end', class: 'ax' }, Naver.fmt(v));
     }
+    const cw = (W - L - Rr) / rows.length;
     rows.forEach((r, i) => {
-      const y0 = T + i * RH, yb = y0 + 30;
-      const rtxt = r.v.length ? `${Naver.fmt(Math.min(...r.v))}~${Naver.fmt(Math.max(...r.v))} · ${r.v.length}건` : '없음';
-      el('text', { x: L, y: y0 + 13, class: 'lbl' }, `${r.name} ${r.what}`);
-      el('text', { x: W - Rr, y: y0 + 13, 'text-anchor': 'end', class: 'sub' }, rtxt);
-      if (!r.v.length) return;
-      el('line', { x1: x(Math.min(...r.v)), x2: x(Math.max(...r.v)) + 0.01, y1: yb, y2: yb, class: 'b' + r.c });
-      for (const v of r.v) el('circle', { cx: x(v), cy: yb, r: 3, class: 'p' + r.c, 'fill-opacity': 0.55 });
-      const md = Naver.median(r.v);
-      el('line', { x1: x(md), x2: x(md), y1: yb - 9, y2: yb + 9, class: 'm' + r.c });
+      const cx = L + cw * (i + 0.5);
+      const short = r.name.length > 6 ? r.name.slice(0, 6) + '…' : r.name;
+      el('text', { x: cx, y: H - Bt + 15, 'text-anchor': 'middle', class: 'lbl' }, short);
+      el('text', { x: cx, y: H - Bt + 29, 'text-anchor': 'middle', class: 'sub' }, `${r.what} ${r.v.length}건`);
+      if (!r.v.length) { el('text', { x: cx, y: (T + H - Bt) / 2, 'text-anchor': 'middle', class: 'sub' }, '없음'); return; }
+      const mn = Math.min(...r.v), mx = Math.max(...r.v), md = Naver.median(r.v);
+      el('line', { x1: cx, x2: cx + 0.01, y1: y(mx), y2: y(mn), class: 'b' + r.c });
+      // 점이 겹치지 않게 살짝 좌우로 흩뜨림
+      r.v.slice().sort((a, b) => a - b).forEach((v, k) => el('circle', { cx: cx + ((k % 5) - 2) * 4, cy: y(v), r: 3, class: 'p' + r.c, 'fill-opacity': 0.55 }));
+      el('line', { x1: cx - 14, x2: cx + 14, y1: y(md), y2: y(md), class: 'm' + r.c });
+      el('text', { x: cx + 17, y: y(md) + 4, class: 'sub' }, Naver.fmt(md));
     });
   }
 
@@ -747,8 +753,8 @@
     </tbody></table>${diff}`;
     $('#cTrades').innerHTML = ['매매', '전세'].map(t => `<button type="button" class="chip${t === cTrade ? ' on' : ''}" data-ct="${t}">${t}</button>`).join('');
     $('#cRanges').innerHTML = Object.keys(RANGES).map(k => `<button type="button" class="chip${k === cRange ? ' on' : ''}" data-cr="${k}">${RANGES[k].label}</button>`).join('');
-    drawDist(A, B);
     drawCmp(A, B);
+    drawDist(A, B);
     listCmp(A, B);
   }
 
@@ -764,17 +770,20 @@
     const S = [{ ask: askOf(A), deals: dealOf(A), regs: regOf(A), c: 'a' }, { ask: askOf(B), deals: dealOf(B), regs: regOf(B), c: 'b' }];
     const svg = $('#cSvg');
     while (svg.firstChild) svg.removeChild(svg.firstChild);
-    const W = svg.clientWidth || 340, H = 240, L = 48, Rr = 12, T = 14, Bt = 28;
+    const W = svg.clientWidth || 340, H = CH, L = 48, Rr = 12, T = CT, Bt = CB;
     svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
     const el = (n, a, txt) => { const e = document.createElementNS(NS, n); for (const k in a) e.setAttribute(k, a[k]); if (txt != null) e.textContent = txt; svg.appendChild(e); return e; };
     const vals = [];
     S.forEach(s => { s.ask.forEach(p => vals.push(p.v)); s.deals.forEach(d => vals.push(d.price)); s.regs.forEach(p => vals.push(p.v)); });
-    $('#cEmpty').hidden = vals.length > 0;
-    if (!vals.length) $('#cEmpty').textContent = '이 기간에 등록된 매물이 없어요. 등록일이 없다면 전체 업데이트를 한 번 해주세요.';
+    const trendN = vals.length;
+    distRows(A, B).forEach(r => r.v.forEach(v => vals.push(v))); // 아래 범위 그림과 같은 가격 눈금을 쓰려고
+    $('#cEmpty').hidden = trendN > 0;
+    if (!trendN) $('#cEmpty').textContent = '이 기간에 등록된 매물이 없어요. 등록일이 없다면 전체 업데이트를 한 번 해주세요.';
     let lo = vals.length ? Math.min(...vals) : 0, hi = vals.length ? Math.max(...vals) : 10000;
     const pad = Math.max((hi - lo) * 0.15, hi * 0.02, 300); lo = Math.max(0, lo - pad); hi += pad;
     const step = [1000, 2000, 2500, 5000, 10000, 20000, 50000].find(st => (hi - lo) / st <= 5) || 100000;
     lo = Math.floor(lo / step) * step; hi = Math.ceil(hi / step) * step;
+    cScale = { lo, hi, step };
     const x = t => L + (t - from) / (now - from) * (W - L - Rr);
     const y = v => T + (1 - (v - lo) / (hi - lo)) * (H - T - Bt);
     for (let v = lo; v <= hi + 1; v += step) {
@@ -782,7 +791,7 @@
       el('text', { x: L - 6, y: y(v) + 4, 'text-anchor': 'end', class: 'ax' }, Naver.fmt(v));
     }
     const d0 = new Date(from);
-    const tick = (t, label) => { el('line', { x1: x(t), x2: x(t), y1: T, y2: H - Bt, class: 'grid' }); el('text', { x: x(t), y: H - 8, 'text-anchor': 'middle', class: 'ax' }, label); };
+    const tick = (t, label) => { el('line', { x1: x(t), x2: x(t), y1: T, y2: H - Bt, class: 'grid' }); el('text', { x: x(t), y: H - Bt + 16, 'text-anchor': 'middle', class: 'ax' }, label); };
     if (cRange === '10d') { let d = new Date(d0.getFullYear(), d0.getMonth(), d0.getDate() + 1); while (d.getTime() <= now) { tick(d.getTime(), `${d.getMonth() + 1}/${d.getDate()}`); d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 2); } }
     else { const sm = cRange === '1y' ? 2 : 1; let m = new Date(d0.getFullYear(), d0.getMonth() + 1, 1); while (m.getTime() <= now) { tick(m.getTime(), (m.getMonth() + 1) + '월'); m = new Date(m.getFullYear(), m.getMonth() + sm, 1); } }
     for (const s of S) {

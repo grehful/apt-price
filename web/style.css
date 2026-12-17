@@ -106,7 +106,7 @@ table.cmpt td.k{color:var(--mute);font-size:13px}
 table.cmpt td i{display:block;font-style:normal;color:var(--mute);font-size:12px}
 .cdiff{margin:6px 0 0;font-size:15px}
 .cdiff b{color:var(--acc)}
-#cSvg{width:100%;height:240px;background:var(--panel);border:1px solid var(--line);border-radius:14px}
+#cSvg{width:100%;height:250px;background:var(--panel);border:1px solid var(--line);border-radius:14px}
 #cSvg .grid{stroke:var(--line);stroke-width:1}
 #cSvg .ax{fill:var(--mute);font-size:11px}
 #cSvg .la{fill:none;stroke:#c8371e;stroke-width:2.5}#cSvg .pa{fill:#c8371e}
@@ -132,3 +132,5 @@ table.cmpt td i{display:block;font-style:normal;color:var(--mute);font-size:12px
 #gSvg .regl{fill:none;stroke:var(--acc);stroke-width:1.8;stroke-dasharray:5 4;stroke-opacity:.8}
 .lg-reg{background:var(--acc);opacity:.4}
 .legend{flex-wrap:wrap}
+#cDist .ma,#cDist .mb{stroke-width:3}
+#cDist .ba,#cDist .bb{stroke-width:10}
