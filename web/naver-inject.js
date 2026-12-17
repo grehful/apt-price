@@ -151,6 +151,95 @@
     }
   };
 
+  // ---- 면적 선택 창을 사람처럼 조작: 열기 → '유사면적 묶기' 켜기 → 고른 평형 선택 → '적용' ----
+  var bandEx2 = function (ex) {
+    return ex >= 55 && ex < 66 ? 25 : ex >= 66 && ex < 80 ? 30 : ex >= 80 && ex <= 90 ? 33 : ex >= 105 && ex <= 125 ? 40 : 0;
+  };
+  // 초록색 체크(선택됨)인지: 요소와 그 안쪽의 배경색·채움색을 본다
+  var isGreen = function (root) {
+    if (!root) return false;
+    var list = [root].concat([].slice.call(root.querySelectorAll('*')).slice(0, 40));
+    for (var i = 0; i < list.length; i++) {
+      var cs = getComputedStyle(list[i]);
+      var cols = [cs.backgroundColor, cs.fill, cs.borderColor];
+      for (var j = 0; j < cols.length; j++) {
+        var m = /rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?/.exec(cols[j] || '');
+        if (m && (m[4] === undefined || +m[4] > 0.5) && +m[2] > 150 && +m[1] < 120 && +m[3] < 160 && +m[2] - +m[1] > 60) return true;
+      }
+    }
+    return false;
+  };
+  var visible = function (el) { return !!(el && el.getClientRects().length); };
+  var findText = function (re, maxLen) {
+    var hit = null;
+    eachText(function (t, el) { if (t.length <= (maxLen || 30) && re.test(t) && visible(el)) { hit = el; return false; } });
+    return hit;
+  };
+  var rowOf = function (el) {
+    for (var a = el, d = 0; a && d < 5; a = a.parentElement, d++) {
+      if (a.tagName === 'LI' || a.getAttribute('role') === 'option' || a.getAttribute('role') === 'checkbox') return a;
+    }
+    var r = el;
+    for (var k = 0; k < 2 && r.parentElement; k++) r = r.parentElement;
+    return r;
+  };
+  if ((window.__aptPys || []).length && /complexes\/\d+/.test(location.pathname) && window.__aptPickFor !== location.pathname) {
+    window.__aptPickFor = location.pathname;
+    var st = 0, tries = 0, opened = 0;
+    var picker = setInterval(function () {
+      tries++;
+      if (tries > 40 || st === 4) { clearInterval(picker); return; }
+      try {
+        var sheet = findText(/^면적\s?선택$/, 10);
+        if (st === 0) {
+          if (sheet) { st = 1; return; }
+          if (tries % 3 !== 1 || opened >= 3) return;
+          // 매물 목록 위 필터의 면적 단추(예: '109.2A㎡', '면적')를 눌러 창을 연다
+          var opener = null;
+          [].slice.call(document.querySelectorAll('button,[role=button]')).some(function (b) {
+            var t = text(b);
+            if (t.length > 16 || /\(/.test(t) || !visible(b)) return false;
+            if (/^(면적|평형|전체\s?면적)/.test(t) || /^[\d.]+\s*[A-Z]{0,2}\s*(㎡|m²|평)/.test(t)) { opener = b; return true; }
+            return false;
+          });
+          if (opener) { opened++; opener.click(); }
+          return;
+        }
+        if (!sheet) return;
+        if (st === 1) {
+          var sim = findText(/^유사\s?면적\s?묶기$/, 10);
+          if (!sim) return;
+          var simRoot = sim.parentElement || sim;
+          if (!isGreen(simRoot)) sim.click();
+          st = 2; return;
+        }
+        if (st === 2) {
+          var want = window.__aptPys, rows = [], seen = [];
+          eachText(function (t, el) {
+            // '109.2A㎡ (84.99A)' 또는 '109㎡ (84.99)' 같은 줄
+            var m = t.match(/^([\d.]+)\s*[A-Z]{0,2}\s*(㎡|m²|m2)\s*\(\s*(전용\s*)?([\d.]+)/);
+            if (!m || !visible(el)) return;
+            var row = rowOf(el);
+            if (seen.indexOf(row) >= 0) return;
+            seen.push(row);
+            rows.push({ row: row, band: bandEx2(parseFloat(m[4])) });
+          });
+          if (!rows.length) return;
+          // 한 번에 하나씩만 누른다 (누를 때마다 목록이 다시 그려질 수 있어서)
+          for (var i = 0; i < rows.length; i++) {
+            var on = isGreen(rows[i].row), need = want.indexOf(rows[i].band) >= 0;
+            if (on !== need) { rows[i].row.click(); return; }
+          }
+          st = 3; return;
+        }
+        if (st === 3) {
+          var apply = findText(/^적용$/, 4);
+          if (apply) { apply.click(); st = 4; }
+        }
+      } catch (e) { window.__aptPickErr = String(e); st = 4; }
+    }, 700);
+  }
+
   // ---- 네이버 화면 정보 기록 (평형 항목 글자·주소) ----
   if (!window.__aptDiag) {
     window.__aptDiag = true;
