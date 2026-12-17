@@ -185,3 +185,15 @@ test('유사면적 그룹 대표 번호 (실제 네이버 응답 모양)', () =>
   assert.equal(N.bandOf({ ex: 114.9 }), 40);
   assert.equal(N.bandOf({ ex: 99 }), null);
 });
+
+test('평형 번호 이어 붙이기와 전세 보존', () => {
+  const g = N.extractGroups({ result: [
+    { representativePyeongName: '24평', representativePyeongNumber: 5, pyeongTypes: [{ number: 4, exclusiveArea: 59.99 }, { number: 5, exclusiveArea: 59.99 }] },
+    { representativePyeongName: '33평', representativePyeongNumber: 10, pyeongTypes: [{ number: 10, exclusiveArea: 84.99 }, { number: 18, exclusiveArea: 84.99 }, { number: 15, exclusiveArea: 84.99 }] },
+  ] });
+  assert.equal(N.groupTypeNumbers(g, [33]).join('-'), '10-18-15');
+  assert.equal(N.groupTypeNumbers(g, [25, 33]).join('-'), '4-5-10-18-15');
+  const old = [{ key: 'a', trade: '매매', price: 1 }, { key: 'b', trade: '전세', price: 2 }];
+  const m = N.mergeArts(old, [{ key: 'c', trade: '매매', price: 3 }]);
+  assert.deepEqual(m.map(x => x.key), ['c', 'b']);
+});

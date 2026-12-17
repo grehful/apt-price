@@ -328,6 +328,22 @@
     return (groups || []).filter(g => g.types.some(t => pys.includes(bandOf({ ex: t.ex, sup: t.sup })))).map(g => g.rep);
   }
 
+  // 고른 평형 그룹에 든 세부 평형 번호 전부 (네이버 주소는 '-'로 이어 붙인다: 10-18-15-…)
+  function groupTypeNumbers(groups, pys) {
+    const out = [];
+    for (const g of groups || []) {
+      if (!g.types.some(t => pys.includes(bandOf({ ex: t.ex, sup: t.sup })))) continue;
+      for (const t of g.types) if (t.no > 0 && !out.includes(t.no)) out.push(t.no);
+    }
+    return out;
+  }
+
+  // 새로 받은 매물로 바꾸되, 이번에 안 받은 거래유형(예: 전세)은 전에 받아둔 것을 남긴다
+  function mergeArts(oldArts, newArts) {
+    const trades = new Set(newArts.map(a => a.trade));
+    return newArts.concat((oldArts || []).filter(a => !trades.has(a.trade)));
+  }
+
   // 고른 평형에 해당하는 평형 번호들
   function pyeongNumbers(types, pys) {
     return (types || []).filter(t => pys.includes(bandOf({ ex: t.ex, sup: t.sup }))).map(t => t.no).sort((a, b) => a - b);
@@ -384,7 +400,7 @@
     return String(t || '').split(/\s[:|\-–]\s/)[0].replace(/\s*-?\s*네이버.*$/, '').trim();
   }
 
-  const api = { extractGroups, repNumbers, extractPyeongGroups, extractPyeongTypes, pyeongNumbers, money, extractTax, PYS, findComplexId, parsePrice, fmt, extract, extractDeals, median, snapshot, hasMore, bandOf, summarize, cleanTitle, holdingTax, midFloorTax, REAL_RATIO };
+  const api = { groupTypeNumbers, mergeArts, extractGroups, repNumbers, extractPyeongGroups, extractPyeongTypes, pyeongNumbers, money, extractTax, PYS, findComplexId, parsePrice, fmt, extract, extractDeals, median, snapshot, hasMore, bandOf, summarize, cleanTitle, holdingTax, midFloorTax, REAL_RATIO };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Naver = api;
 })(this);

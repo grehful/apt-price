@@ -4,7 +4,7 @@
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const KEY = 'apt-price-v1';
   const M = 'https://m.land.naver.com';
-  const MAX_ARTS = 400;
+  const MAX_ARTS = 700;
   let items = load();
   let formPys = [33];
   const oneHouse = true; // 보유세는 1세대 1주택 기준
@@ -81,7 +81,7 @@
     const before = JSON.stringify(it0.pgroups || null);
     it0.pgroups = groups;
     if (JSON.stringify(groups) !== before) save();
-    if (naverOpen && naverOpen.id === cid && !naverOpen.withPy && Naver.repNumbers(it0.pgroups, it0.pys).length) openItemNaver(it0);
+    if (naverOpen && naverOpen.id === cid && !naverOpen.withPy && Naver.groupTypeNumbers(it0.pgroups, it0.pys).length) openItemNaver(it0);
   }
 
   function onTypes(cid, types) {
@@ -104,9 +104,9 @@
   // 매매 + 고른 평형 그룹. 그룹의 '대표 번호'만 넣어야 네이버가 유사면적 묶기를 유지한다
   // (세부 평형 번호를 넣으면 묶기가 풀린다)
   const naverUrl = it => {
-    const reps = Naver.repNumbers(it.pgroups, it.pys);
+    const nums = Naver.groupTypeNumbers(it.pgroups, it.pys);
     return `https://fin.land.naver.com/complexes/${it.id}?tab=article&articleTradeTypes=A1` +
-      (reps.length ? `&articlePyeongTypeNumbers=${reps.join(',')}` : '');
+      (nums.length ? `&articlePyeongTypeNumbers=${nums.join('-')}` : '');
   };
   let naverOpen = null; // {id, withPy} 지금 네이버 화면에 열린 단지
   const sessionPtypes = {};
@@ -199,7 +199,7 @@
     for (const a of arts) m.set(a.key, a);
     const it = items.find(x => x.id === cid);
     if (it) {
-      it.arts = [...m.values()].slice(0, MAX_ARTS);
+      it.arts = Naver.mergeArts(it.arts, [...m.values()]).slice(0, MAX_ARTS);
       it.at = Date.now(); it.src = '네이버 화면'; it.err = '';
       record(it); save(); render();
     }
@@ -215,7 +215,7 @@
   const lastCap = {}; // {id: 마지막으로 매물 목록을 받은 시각}
   let rpa = null;
   // 거래유형을 정하지 않고 열어서 매매·전세 매물을 함께 받는다 (전세 호가도 채우려고)
-  const plainNaverUrl = it => `https://fin.land.naver.com/complexes/${it.id}?tab=article`;
+  const plainNaverUrl = it => `https://fin.land.naver.com/complexes/${it.id}?tab=article&articleTradeTypes=A1-B1`;
   window.__naverClosed = () => { if (rpa) rpa.stop = true; };
 
   async function runUpdate(list) {
@@ -393,7 +393,7 @@
     const lines = [
       `평형 번호: ${(it.ptypes || []).map(t => t.no + '=' + (t.ex ? '전용' + Math.round(t.ex) : t.sup ? '공급' + Math.round(t.sup) : '?')).join(', ') || '아직 모름'}`,
       `유사면적 그룹: ${(it.pgroups || []).map(g => g.name + '=' + g.rep).join(', ') || '아직 모름'}`,
-      `고른 그룹 대표 번호: ${Naver.repNumbers(it.pgroups, it.pys).join(',') || '없음'}`,
+      `고른 그룹 평형 번호: ${Naver.groupTypeNumbers(it.pgroups, it.pys).join('-') || '없음'}`,
       `여는 주소: ${naverUrl(it)}`,
     ];
     if (d && d.page) {
