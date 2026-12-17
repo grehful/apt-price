@@ -662,51 +662,60 @@
   };
 
   // 두 그래프가 같은 크기·같은 가격 눈금(y)을 쓰도록
-  const CH = 250, CT = 14, CB = 38;
+  const CH = 250, CT = 14, CB = 30;
   let cScale = null;
 
-  // 범위 그림에 들어갈 줄: 단지별 매물(지금 올라온 것 전부)과 실거래(기간 내)
-  function distRows(A, B) {
-    const tr = cTrade, from = Date.now() - RANGES[cRange].days * DAY;
-    const pricesOf = it => it ? (it.arts || []).filter(a => a.trade === tr && Naver.bandOf(a) === cPy).map(a => a.price) : [];
-    const dealsOf = it => it ? dealsFor(it, cPy, tr).filter(x => x.t >= from).map(x => x.price) : [];
-    return [
-      { name: A ? A.name : '', what: '매물', v: pricesOf(A), c: 'a' },
-      { name: B ? B.name : '', what: '매물', v: pricesOf(B), c: 'b' },
-      { name: A ? A.name : '', what: '실거래', v: dealsOf(A), c: 'a' },
-      { name: B ? B.name : '', what: '실거래', v: dealsOf(B), c: 'b' },
-    ].filter((r, i) => i < 2 || r.v.length);
-  }
+  // ---- 매물·실거래 날짜별 점 그림 (x = 날짜: 매물은 등록일, 실거래는 거래일 / y = 가격) ----
+  let dTrade = '매매', dDays = 15;
+  const DRANGES = [5, 15, 30];
 
-  // 가격 범위 그림: 추이 그래프와 같은 방향 (세로 = 가격). 칸마다 최저~최고 세로 막대, 점(하나하나), 중간값 가로선
   function drawDist(A, B) {
-    const rows = distRows(A, B);
-    $('#cDistLabel').textContent = `${cPy}평형 ${cTrade} 가격 범위 (지금 매물${rows.length > 2 ? ' · 실거래' : ''})`;
+    $('#cDistLabel').textContent = `${cPy}평형 ${dTrade} 매물·실거래 가격`;
+    $('#dTrades').innerHTML = ['매매', '전세'].map(t => `<button type="button" class="chip${t === dTrade ? ' on' : ''}" data-dt="${t}">${t}</button>`).join('');
+    $('#dRanges').innerHTML = DRANGES.map(d => `<button type="button" class="chip${d === dDays ? ' on' : ''}" data-dd="${d}">${d}일</button>`).join('');
+    const now = Date.now(), from = now - dDays * DAY;
+    const listOf = it => it ? (it.arts || []).filter(a => a.trade === dTrade && Naver.bandOf(a) === cPy) : [];
+    const S = [A, B].map((it, i) => {
+      const L0 = listOf(it);
+      return {
+        c: i ? 'b' : 'a', name: it ? it.name : '',
+        regs: L0.filter(a => a.rt && a.rt >= from - DAY).map(a => ({ t: Math.min(a.rt + DAY / 2, now), v: a.price })),
+        noDate: L0.filter(a => !a.rt).length,
+        deals: it ? dealsFor(it, cPy, dTrade).filter(x => x.t >= from).map(x => ({ t: x.t + DAY / 2, v: x.price })) : [],
+      };
+    });
     const svg = $('#cDist');
     while (svg.firstChild) svg.removeChild(svg.firstChild);
-    const W = svg.clientWidth || 340, H = CH, L = 48, Rr = 12, T = CT, Bt = CB;
+    const W = svg.clientWidth || 340, H = 250, L = 48, Rr = 12, T = 14, Bt = 28;
     svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.style.height = H + 'px';
     const el = (n, a, txt) => { const e = document.createElementNS(NS, n); for (const k in a) e.setAttribute(k, a[k]); if (txt != null) e.textContent = txt; svg.appendChild(e); return e; };
-    const sc = cScale || { lo: 0, hi: 10000, step: 2000 };
-    const y = v => T + (1 - (v - sc.lo) / (sc.hi - sc.lo)) * (H - T - Bt);
-    for (let v = sc.lo; v <= sc.hi + 1; v += sc.step) {
+    const vals = [];
+    S.forEach(s => { s.regs.forEach(p => vals.push(p.v)); s.deals.forEach(p => vals.push(p.v)); });
+    let lo = vals.length ? Math.min(...vals) : 0, hi = vals.length ? Math.max(...vals) : 10000;
+    const pad = Math.max((hi - lo) * 0.12, hi * 0.02, 300); lo = Math.max(0, lo - pad); hi += pad;
+    const step = [1000, 2000, 2500, 5000, 10000, 20000, 50000].find(st => (hi - lo) / st <= 5) || 100000;
+    lo = Math.floor(lo / step) * step; hi = Math.ceil(hi / step) * step;
+    const x = t => L + (t - from) / (now - from) * (W - L - Rr);
+    const y = v => T + (1 - (v - lo) / (hi - lo)) * (H - T - Bt);
+    for (let v = lo; v <= hi + 1; v += step) {
       el('line', { x1: L, x2: W - Rr, y1: y(v), y2: y(v), class: 'grid' });
       el('text', { x: L - 6, y: y(v) + 4, 'text-anchor': 'end', class: 'ax' }, Naver.fmt(v));
     }
-    const cw = (W - L - Rr) / rows.length;
-    rows.forEach((r, i) => {
-      const cx = L + cw * (i + 0.5);
-      const short = r.name.length > 6 ? r.name.slice(0, 6) + '…' : r.name;
-      el('text', { x: cx, y: H - Bt + 15, 'text-anchor': 'middle', class: 'lbl' }, short);
-      el('text', { x: cx, y: H - Bt + 29, 'text-anchor': 'middle', class: 'sub' }, `${r.what} ${r.v.length}건`);
-      if (!r.v.length) { el('text', { x: cx, y: (T + H - Bt) / 2, 'text-anchor': 'middle', class: 'sub' }, '없음'); return; }
-      const mn = Math.min(...r.v), mx = Math.max(...r.v), md = Naver.median(r.v);
-      el('line', { x1: cx, x2: cx + 0.01, y1: y(mx), y2: y(mn), class: 'b' + r.c });
-      // 점이 겹치지 않게 살짝 좌우로 흩뜨림
-      r.v.slice().sort((a, b) => a - b).forEach((v, k) => el('circle', { cx: cx + ((k % 5) - 2) * 4, cy: y(v), r: 3, class: 'p' + r.c, 'fill-opacity': 0.55 }));
-      el('line', { x1: cx - 14, x2: cx + 14, y1: y(md), y2: y(md), class: 'm' + r.c });
-      el('text', { x: cx + 17, y: y(md) + 4, class: 'sub' }, Naver.fmt(md));
-    });
+    // 날짜 눈금: 5일은 매일, 15일은 3일마다, 30일은 5일마다
+    const every = dDays <= 5 ? 1 : dDays <= 15 ? 3 : 5;
+    const d0 = new Date(from);
+    for (let d = new Date(d0.getFullYear(), d0.getMonth(), d0.getDate() + 1); d.getTime() <= now; d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + every)) {
+      el('line', { x1: x(d.getTime()), x2: x(d.getTime()), y1: T, y2: H - Bt, class: 'grid' });
+      el('text', { x: x(d.getTime()), y: H - 10, 'text-anchor': 'middle', class: 'ax' }, `${d.getMonth() + 1}/${d.getDate()}`);
+    }
+    if (!vals.length) el('text', { x: (L + W) / 2, y: (T + H - Bt) / 2, 'text-anchor': 'middle', class: 'sub' }, `최근 ${dDays}일에 등록된 매물이 없어요`);
+    // 같은 날 점이 겹치지 않게 살짝 좌우로
+    const jit = (arr) => { const seen = {}; return arr.map(p => { const k = Math.floor(p.t / DAY); seen[k] = (seen[k] || 0) + 1; return { ...p, dx: ((seen[k] - 1) % 5 - 2) * 3 }; }); };
+    for (const s of S) for (const p of jit(s.regs)) el('circle', { cx: x(p.t) + p.dx, cy: y(p.v), r: 3.5, class: 'p' + s.c, 'fill-opacity': 0.55 });
+    for (const s of S) for (const p of s.deals) el('circle', { cx: x(p.t), cy: y(p.v), r: 5, class: 'd' + s.c + '2' });
+    $('#cDistLegend').innerHTML = S.map(s => `<span><i class="lg-${s.c}"></i>${esc(s.name)} 매물 ${s.regs.length}건${s.deals.length ? ` · 실거래 ${s.deals.length}건` : ''}</span>`).join('');
+    const nd = S[0].noDate + S[1].noDate;
+    $('#cDistNote').textContent = `점: 매물(등록일) · 테두리 큰 점: 실거래(거래일)` + (nd ? ` · 등록일 없는 매물 ${nd}건은 빠짐(전체 업데이트하면 채워져요)` : '');
   }
 
   // 매물 목록 비교: 단지별 싼 순서
@@ -776,7 +785,6 @@
     const vals = [];
     S.forEach(s => { s.ask.forEach(p => vals.push(p.v)); s.deals.forEach(d => vals.push(d.price)); s.regs.forEach(p => vals.push(p.v)); });
     const trendN = vals.length;
-    distRows(A, B).forEach(r => r.v.forEach(v => vals.push(v))); // 아래 범위 그림과 같은 가격 눈금을 쓰려고
     $('#cEmpty').hidden = trendN > 0;
     if (!trendN) $('#cEmpty').textContent = '이 기간에 등록된 매물이 없어요. 등록일이 없다면 전체 업데이트를 한 번 해주세요.';
     let lo = vals.length ? Math.min(...vals) : 0, hi = vals.length ? Math.max(...vals) : 10000;
@@ -813,6 +821,8 @@
   $('#cB').addEventListener('change', e => { cSel.b = e.target.value; renderCmp(); });
   $('#cPys').addEventListener('click', e => { const c = e.target.closest('[data-cpy]'); if (c) { cPy = +c.dataset.cpy; renderCmp(); } });
   $('#cTrades').addEventListener('click', e => { const c = e.target.closest('[data-ct]'); if (c) { cTrade = c.dataset.ct; renderCmp(); } });
+  $('#dTrades').addEventListener('click', e => { const c = e.target.closest('[data-dt]'); if (c) { dTrade = c.dataset.dt; drawDist(items.find(x => x.id === cSel.a), items.find(x => x.id === cSel.b)); } });
+  $('#dRanges').addEventListener('click', e => { const c = e.target.closest('[data-dd]'); if (c) { dDays = +c.dataset.dd; drawDist(items.find(x => x.id === cSel.a), items.find(x => x.id === cSel.b)); } });
   $('#cRanges').addEventListener('click', e => { const c = e.target.closest('[data-cr]'); if (c) { cRange = c.dataset.cr; renderCmp(); } });
 
   renderForm();
