@@ -185,7 +185,7 @@
   };
   if ((window.__aptPys || []).length && /complexes\/\d+/.test(location.pathname) && window.__aptPickFor !== location.pathname) {
     window.__aptPickFor = location.pathname;
-    var st = 0, tries = 0, opened = 0, stuck = 0;
+    var st = 0, tries = 0, opened = 0, stuck = 0, clicked = [];
     var picker = setInterval(function () {
       tries++;
       if (tries > 100 || st === 4) { clearInterval(picker); return; }
@@ -227,13 +227,19 @@
           });
           stuck++;
           if (!rows.length) { if (stuck > 6) st = 3; return; } // 줄을 못 읽어도 '적용'은 누른다
-          if (stuck > 20) { st = 3; return; }
-          // 한 번에 하나씩만 누른다 (누를 때마다 목록이 다시 그려질 수 있어서)
+          if (stuck > 8) { st = 3; return; }
+          // 한 번에 하나씩, 같은 줄은 한 번만 누른다 (되풀이하며 시간 끌지 않게)
           for (var i = 0; i < rows.length; i++) {
+            var key = text(rows[i].row).slice(0, 30);
+            if (clicked.indexOf(key) >= 0) continue;
             var on = isGreen(rows[i].row), need = want.indexOf(rows[i].band) >= 0;
-            if (on !== need) { rows[i].row.click(); return; }
+            if (on !== need) { clicked.push(key); rows[i].row.click(); return; }
           }
-          st = 3; return;
+          st = 3;
+          // 바로 이어서 '적용'
+          var ap0 = findText(/^적용(하기)?$/, 6);
+          if (ap0) { var b0 = ap0; for (var u0 = 0; b0 && u0 < 3 && b0.tagName !== 'BUTTON'; u0++) b0 = b0.parentElement; (b0 && b0.tagName === 'BUTTON' ? b0 : ap0).click(); st = 4; }
+          return;
         }
         if (st === 3) {
           var apply = findText(/^적용(하기)?$/, 6);
