@@ -501,7 +501,8 @@
   });
 
   // ---- 그래프 (최근 3개월) ----
-  let graphId = null, gPy = 33, gTrade = '매매';
+  let graphId = null, gPy = 33, gTrade = '매매', gRange = '3m';
+  const RANGES = { '10d': { label: '10일', days: 10 }, '3m': { label: '3개월', days: 91 }, '1y': { label: '1년', days: 365 } };
   const NS = 'http://www.w3.org/2000/svg';
 
   function openGraph(it) {
@@ -525,7 +526,10 @@
     $('#gPys').innerHTML = it.pys.map(p => `<button type="button" class="chip${p === gPy ? ' on' : ''}" data-gp="${p}">${p}평형</button>`).join('');
     $('#gTrades').innerHTML = ['매매', '전세'].map(t => `<button type="button" class="chip${t === gTrade ? ' on' : ''}" data-gt="${t}">${t}</button>`).join('');
 
-    const now = Date.now(), from = now - 91 * DAY;
+    $('#gRanges').innerHTML = Object.keys(RANGES).map(k => `<button type="button" class="chip${k === gRange ? ' on' : ''}" data-gr="${k}">${RANGES[k].label}</button>`).join('');
+    const R0 = RANGES[gRange];
+    $('#gLabel').textContent = `최근 ${R0.label} 추이`;
+    const now = Date.now(), from = now - R0.days * DAY;
     const key = gTrade === '매매' ? 's' : 'j';
     const ask = (it.hist || []).filter(h => h.py === gPy && h[key] != null).map(h => ({ t: Math.min(Date.parse(h.d + 'T12:00:00'), now), v: h[key] })).filter(p => p.t >= from).sort((a, b) => a.t - b.t);
     const deals = dealsFor(it, gPy, gTrade).filter(x => x.t >= from).sort((a, b) => a.t - b.t);
@@ -539,7 +543,7 @@
     const vals = ask.map(p => p.v).concat(deals.map(d => d.price));
     $('#gEmpty').hidden = vals.length > 0;
     if (!vals.length) {
-      $('#gEmpty').innerHTML = `최근 3개월 ${gPy}평형 ${gTrade} 기록이 아직 없어요.<br>‘네이버에서 보기’에서 <b>실거래가</b> 화면을 열면 실거래가 채워지고, 시세를 불러올 때마다 호가가 하루 한 번 기록돼요.`;
+      $('#gEmpty').innerHTML = `최근 ${R0.label} ${gPy}평형 ${gTrade} 기록이 아직 없어요.<br>‘네이버에서 보기’에서 <b>실거래가</b> 화면을 열면 실거래가 채워지고, 시세를 불러올 때마다 호가가 하루 한 번 기록돼요.`;
     }
     let lo = vals.length ? Math.min(...vals) : 0, hi = vals.length ? Math.max(...vals) : 10000;
     const pad = Math.max((hi - lo) * 0.15, hi * 0.02, 300); lo = Math.max(0, lo - pad); hi += pad;
@@ -555,13 +559,23 @@
       el('line', { x1: L, x2: W - R, y1: yy, y2: yy, class: 'grid' });
       el('text', { x: L - 6, y: yy + 4, 'text-anchor': 'end', class: 'ax' }, Naver.fmt(v));
     }
-    // 월 눈금
-    const d0 = new Date(from); let m = new Date(d0.getFullYear(), d0.getMonth() + 1, 1);
-    while (m.getTime() <= now) {
-      const xx = x(m.getTime());
+    // 아래 눈금: 10일은 2일마다 날짜, 3개월은 매월, 1년은 2개월마다
+    const tick = (t, label) => {
+      const xx = x(t);
       el('line', { x1: xx, x2: xx, y1: T, y2: H - B, class: 'grid' });
-      el('text', { x: xx, y: H - 8, 'text-anchor': 'middle', class: 'ax' }, (m.getMonth() + 1) + '월');
-      m = new Date(m.getFullYear(), m.getMonth() + 1, 1);
+      el('text', { x: xx, y: H - 8, 'text-anchor': 'middle', class: 'ax' }, label);
+    };
+    const d0 = new Date(from);
+    if (gRange === '10d') {
+      let d = new Date(d0.getFullYear(), d0.getMonth(), d0.getDate() + 1);
+      while (d.getTime() <= now) { tick(d.getTime(), `${d.getMonth() + 1}/${d.getDate()}`); d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 2); }
+    } else {
+      const stepM = gRange === '1y' ? 2 : 1;
+      let m = new Date(d0.getFullYear(), d0.getMonth() + 1, 1);
+      while (m.getTime() <= now) {
+        tick(m.getTime(), m.getMonth() === 0 ? `${String(m.getFullYear()).slice(2)}년 1월` : (m.getMonth() + 1) + '월');
+        m = new Date(m.getFullYear(), m.getMonth() + stepM, 1);
+      }
     }
     // 호가 중간값 선
     if (ask.length > 1) el('polyline', { points: ask.map(p => x(p.t) + ',' + y(p.v)).join(' '), class: 'askl' });
@@ -575,7 +589,7 @@
     $('#gSum').innerHTML = [
       lastAsk ? `<div><span>호가 중간값</span><b>${esc(Naver.fmt(lastAsk.v))}</b><i>${esc(fmtD(lastAsk.t))}</i></div>` : '',
       deals.length ? `<div><span>최근 실거래</span><b>${esc(Naver.fmt(deals[deals.length - 1].price))}</b><i>${esc(fmtD(deals[deals.length - 1].t))}</i></div>` : '',
-      deals.length ? `<div><span>3개월 실거래</span><b>${deals.length}건</b><i>${esc(Naver.fmt(Math.min(...deals.map(d => d.price))))}~${esc(Naver.fmt(Math.max(...deals.map(d => d.price))))}</i></div>` : '',
+      deals.length ? `<div><span>${R0.label} 실거래</span><b>${deals.length}건</b><i>${esc(Naver.fmt(Math.min(...deals.map(d => d.price))))}~${esc(Naver.fmt(Math.max(...deals.map(d => d.price))))}</i></div>` : '',
     ].join('');
     $('#gList').innerHTML = deals.length ? '<h3>실거래 내역</h3>' + deals.slice().reverse().slice(0, 15).map(d =>
       `<div class="row"><span>${esc(fmtD(d.t))}</span><b>${esc(Naver.fmt(d.price))}</b><i>${d.ex ? '전용 ' + Math.round(d.ex) + '㎡' : ''}${d.floor ? ' · ' + esc(d.floor) + '층' : ''}</i></div>`).join('') : '';
@@ -583,6 +597,7 @@
 
   $('#gClose').addEventListener('click', closeGraph);
   $('#gPys').addEventListener('click', e => { const c = e.target.closest('[data-gp]'); if (c) { gPy = +c.dataset.gp; drawGraph(); } });
+  $('#gRanges').addEventListener('click', e => { const c = e.target.closest('[data-gr]'); if (c) { gRange = c.dataset.gr; drawGraph(); } });
   $('#gTrades').addEventListener('click', e => { const c = e.target.closest('[data-gt]'); if (c) { gTrade = c.dataset.gt; drawGraph(); } });
   $('#gNaver').addEventListener('click', () => { const it = items.find(x => x.id === graphId); if (it) openItemNaver(it); });
   window.addEventListener('resize', () => { if (graphId) drawGraph(); });
