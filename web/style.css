@@ -136,3 +136,6 @@ table.cmpt td i{display:block;font-style:normal;color:var(--mute);font-size:12px
 #cDist .ba,#cDist .bb{stroke-width:10}
 #cDist .da2{fill:#c8371e;fill-opacity:.25;stroke:#c8371e;stroke-width:2}#cDist .db2{fill:#2b59c3;fill-opacity:.25;stroke:#2b59c3;stroke-width:2}
 #cDistLegend{gap:6px 14px}
+.pyrow{display:flex;align-items:center;gap:6px;width:100%}
+#cPys{flex-direction:column;gap:6px}
+table.cmpt th i{display:block;font-style:normal;color:var(--mute);font-size:12px;font-weight:400}
