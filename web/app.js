@@ -266,6 +266,7 @@
     }
     const stopped = rpa.stop;
     rpa = null;
+    if (!stopped && list.length === items.length && done > 0) { try { localStorage.setItem('apt-lastfull', String(Date.now())); } catch (e) {} }
     if (window.Land.status) window.Land.status('');
     if (!stopped && window.Land.closeNaver) window.Land.closeNaver();
     const dealSum = list.reduce((n, it) => n + Math.max(0, it.dealsGot || 0), 0);
@@ -376,6 +377,7 @@
     }
     renderDetail();
     if (cmpOpen) renderCmp();
+    if (typeof sched !== 'undefined') renderAuto();
   }
 
   // ---- 상세 화면 ----
@@ -861,6 +863,65 @@
   $('#dRanges').addEventListener('click', e => { const c = e.target.closest('[data-dd]'); if (c) { dDays = +c.dataset.dd; drawDist(items.find(x => x.id === cSel.a), items.find(x => x.id === cSel.b)); } });
   $('#cRanges').addEventListener('click', e => { const c = e.target.closest('[data-cr]'); if (c) { cRange = c.dataset.cr; renderCmp(); } });
 
+  // ---- 자동 업데이트 (주기·시간) ----
+  const DAYOPTS = [[1, '매일'], [2, '2일마다'], [3, '3일마다'], [7, '매주']];
+  let sched = { on: false, h: 7, m: 0, days: 1, next: 0 };
+  let draft = null;
+  const pad2 = n => String(n).padStart(2, '0');
+  function loadSched() {
+    try { if (window.Land && window.Land.getSchedule) sched = JSON.parse(window.Land.getSchedule()); } catch (e) {}
+  }
+  function renderAuto() {
+    const row = $('#autoRow');
+    row.hidden = !window.Land || !window.Land.getSchedule || !items.length;
+    if (row.hidden) return;
+    const dl = (DAYOPTS.find(d => d[0] === sched.days) || DAYOPTS[0])[1];
+    const nx = sched.next ? new Date(sched.next) : null;
+    row.innerHTML = sched.on
+      ? `<span>자동 업데이트 <b>${dl} ${pad2(sched.h)}:${pad2(sched.m)}</b>${nx ? `<br><small>다음 ${nx.getMonth() + 1}/${nx.getDate()} ${pad2(nx.getHours())}:${pad2(nx.getMinutes())}</small>` : ''}</span><button id="apOpen" class="ghost">설정</button>`
+      : `<span>자동 업데이트 <b>꺼짐</b></span><button id="apOpen" class="ghost">설정</button>`;
+  }
+  function renderPanel() {
+    $('#apOn').innerHTML = [[true, '켜기'], [false, '끄기']].map(([v, t]) => `<button type="button" class="chip${draft.on === v ? ' on' : ''}" data-on="${v}">${t}</button>`).join('');
+    $('#apDays').innerHTML = DAYOPTS.map(([v, t]) => `<button type="button" class="chip${draft.days === v ? ' on' : ''}" data-days="${v}">${t}</button>`).join('');
+    $('#apTime').value = `${pad2(draft.h)}:${pad2(draft.m)}`;
+  }
+  $('#autoRow').addEventListener('click', e => {
+    if (!e.target.closest('#apOpen')) return;
+    draft = { on: sched.on || true, h: sched.h, m: sched.m, days: sched.days || 1 };
+    if (!sched.on) draft.on = true;
+    $('#autoPanel').hidden = false; renderPanel();
+  });
+  $('#apOn').addEventListener('click', e => { const c = e.target.closest('[data-on]'); if (c) { draft.on = c.dataset.on === 'true'; renderPanel(); } });
+  $('#apDays').addEventListener('click', e => { const c = e.target.closest('[data-days]'); if (c) { draft.days = +c.dataset.days; renderPanel(); } });
+  $('#apTime').addEventListener('change', e => { const [h, m] = e.target.value.split(':').map(Number); if (h >= 0) { draft.h = h; draft.m = m || 0; } });
+  $('#apCancel').addEventListener('click', () => { $('#autoPanel').hidden = true; });
+  $('#apSave').addEventListener('click', () => {
+    const [h, m] = $('#apTime').value.split(':').map(Number);
+    if (h >= 0) { draft.h = h; draft.m = m || 0; }
+    if (window.Land && window.Land.setSchedule) window.Land.setSchedule(draft.on, draft.h, draft.m, draft.days);
+    try { localStorage.setItem('apt-schedset', String(Date.now())); } catch (e) {} // 저장 전의 지난 예약으로는 자동 시작하지 않게
+    loadSched(); renderAuto();
+    $('#autoPanel').hidden = true;
+    showMsg(draft.on ? `자동 업데이트를 켰어요. ${(DAYOPTS.find(d => d[0] === draft.days) || [0, ''])[1]} ${pad2(draft.h)}:${pad2(draft.m)}에 알림이 와요.` : '자동 업데이트를 껐어요.');
+  });
+
+  // 알림을 눌러 열었거나, 예약 시간이 지났는데 아직 업데이트를 안 했으면 자동으로 시작
+  window.__autoUpdate = () => { if (items.length) runUpdate(items.slice()); };
+  function autoStart() {
+    loadSched(); renderAuto();
+    if (!window.Land || !items.length) return;
+    if (window.Land.consumeAuto && window.Land.consumeAuto()) { runUpdate(items.slice()); return; }
+    if (!sched.on || !sched.next) return;
+    const lastDue = sched.next - Math.max(1, sched.days) * DAY; // 가장 최근에 지난 예약 시각
+    let lastFull = 0; try { lastFull = +localStorage.getItem('apt-lastfull') || 0; } catch (e) {}
+    if (Date.now() >= lastDue && lastFull < lastDue && lastDue > (+localStorage.getItem('apt-schedset') || 0)) {
+      showMsg('예약한 업데이트 시간이 지나서 지금 업데이트할게요.');
+      runUpdate(items.slice());
+    }
+  }
+
   renderForm();
   render();
+  setTimeout(autoStart, 600);
 })();

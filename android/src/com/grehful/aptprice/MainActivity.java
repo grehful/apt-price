@@ -57,6 +57,7 @@ public class MainActivity extends Activity {
     private TextView addBtn;
     private TextView titleView;
     private volatile String currentId;
+    private volatile boolean autoPending = false;
     private String statusText = "";
     private volatile int[] wantPys = new int[0];
     private volatile boolean filterOn = true;
@@ -128,7 +129,17 @@ public class MainActivity extends Activity {
         setContentView(sv);
     }
 
+    @Override
+    protected void onNewIntent(android.content.Intent intent) {
+        super.onNewIntent(intent);
+        if (intent != null && intent.getBooleanExtra("auto", false) && app != null) {
+            callJs("window.__autoUpdate&&window.__autoUpdate()");
+        }
+    }
+
     private void start() {
+        autoPending = getIntent() != null && getIntent().getBooleanExtra("auto", false);
+        AutoUpdate.schedule(this);
         getWindow().setStatusBarColor(ACCENT);
 
         CookieManager.getInstance().setAcceptCookie(true);
@@ -702,6 +713,28 @@ public class MainActivity extends Activity {
                 @Override public void run() { showOverlay(url, cid, pys); }
             });
         }
+
+        /** 자동 업데이트 설정 */
+        @JavascriptInterface
+        public void setSchedule(boolean on, int h, int m, int days) {
+            AutoUpdate.save(MainActivity.this, on, h, m, days);
+            if (on && android.os.Build.VERSION.SDK_INT >= 33) {
+                runOnUiThread(new Runnable() {
+                    @Override public void run() {
+                        if (checkSelfPermission("android.permission.POST_NOTIFICATIONS") != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                            requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 7);
+                        }
+                    }
+                });
+            }
+        }
+
+        @JavascriptInterface
+        public String getSchedule() { return AutoUpdate.json(MainActivity.this); }
+
+        /** 알림을 눌러 열렸으면 한 번만 true */
+        @JavascriptInterface
+        public boolean consumeAuto() { boolean a = autoPending; autoPending = false; return a; }
 
         /** 네이버 화면의 탭(예: '시세')을 누른다 */
         @JavascriptInterface

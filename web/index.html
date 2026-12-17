@@ -23,6 +23,17 @@
   <button id="browse" class="ghost wide">네이버 부동산에서 찾아 추가</button>
   <div id="msg" class="msg" hidden></div>
   <div class="bar"><span id="cnt"></span><span class="barbtns"><button id="cmpBtn" class="ghost" hidden>비교</button><button id="rpa" class="rpa" hidden>전체 업데이트</button></span></div>
+  <div id="autoRow" class="autorow" hidden></div>
+  <div id="autoPanel" class="autopanel" hidden>
+    <p class="glabel">자동 업데이트</p>
+    <div class="chips" id="apOn"></div>
+    <p class="aplab">주기</p>
+    <div class="chips" id="apDays"></div>
+    <p class="aplab">시간</p>
+    <input type="time" id="apTime" value="07:00" aria-label="업데이트 시간">
+    <p class="st">정한 시간에 알림이 와요. 알림을 누르면 앱이 열리면서 바로 전체 업데이트를 해요. 알림을 못 봤어도 앱을 열었을 때 시간이 지나 있으면 자동으로 업데이트해요.</p>
+    <div class="apbtns"><button id="apCancel" class="ghost">취소</button><button id="apSave" class="go">저장</button></div>
+  </div>
   <div id="list"></div>
   <p class="note">가격은 네이버 부동산에 올라온 매물 호가 범위예요(실거래가 아님). 실거래가와 매물 상세는 ‘네이버에서 보기’로 확인하세요.</p>
 </div>

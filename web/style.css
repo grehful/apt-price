@@ -139,3 +139,10 @@ table.cmpt td i{display:block;font-style:normal;color:var(--mute);font-size:12px
 .pyrow{display:flex;align-items:center;gap:6px;width:100%}
 #cPys{flex-direction:column;gap:6px}
 table.cmpt th i{display:block;font-style:normal;color:var(--mute);font-size:12px;font-weight:400}
+.autorow{display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:6px 6px 6px 12px;margin-bottom:12px;font-size:14px}
+.autorow b{font-weight:700}
+.autopanel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px;margin-bottom:12px;display:grid;gap:8px}
+.autopanel .glabel{margin:0}
+.aplab{margin:4px 0 0;font-size:13px;color:var(--mute)}
+#apTime{min-height:44px;border:1px solid var(--line);border-radius:10px;padding:0 12px;background:var(--bg);color:var(--ink);font-size:18px}
+.apbtns{display:grid;grid-template-columns:1fr 1fr;gap:8px}
