@@ -61,6 +61,7 @@ public class MainActivity extends Activity {
     private volatile int[] wantPys = new int[0];
     private volatile boolean filterOn = true;
     private String pysJs = "[]";
+    private boolean scrollMode = false;
     private String injectJs;
 
     @Override
@@ -266,7 +267,7 @@ public class MainActivity extends Activity {
 
     private void inject(String url) {
         if (!isNaver(url)) return;
-        naver.evaluateJavascript("window.__aptPys=" + pysJs + ";" + injectScript(), null);
+        naver.evaluateJavascript("window.__aptPys=" + pysJs + ";window.__aptScroll=" + scrollMode + ";" + injectScript(), null);
     }
 
     /**
@@ -564,6 +565,7 @@ public class MainActivity extends Activity {
     private void showOverlay(String url, String cid, String pys) {
         if (!isNaver(url)) return;
         currentId = (cid == null || cid.isEmpty()) ? null : cid;
+        scrollMode = pys != null && pys.contains("scroll");
         filterOn = true;
         StringBuilder b = new StringBuilder("[");
         if (pys != null) {

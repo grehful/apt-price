@@ -66,6 +66,8 @@
       try { return !(window.LandSpy && window.LandSpy.filterOn && !window.LandSpy.filterOn()); } catch (e) { return true; }
     };
     var filterText = function (u, t) {
+      // 매물 목록을 앱이 걸러내지 않는다: 네이버 앱과 같은 결과가 보이게 (거래유형·면적은 네이버 자체 선택으로)
+      if (!window.__aptDataFilter) return t;
       if (!/article/i.test(u) || !active() || typeof t !== 'string' || !/^\s*[\[{]/.test(t)) return t;
       try {
         removed = 0;
@@ -252,6 +254,24 @@
         }
       } catch (e) { window.__aptPickErr = String(e); st = 4; }
     }, 200);
+  }
+
+  // ---- 전체 업데이트 때: 화면을 끝까지 내려서 매물을 모두 불러오게 한다 ----
+  if (window.__aptScroll && !window.__aptScrolling) {
+    window.__aptScrolling = true;
+    var lastH = 0, same = 0, n = 0;
+    var scroller = setInterval(function () {
+      n++;
+      var el = document.scrollingElement || document.documentElement;
+      var h = el.scrollHeight;
+      window.scrollTo(0, h);
+      // 목록이 안쪽 상자에서 스크롤되는 경우도 내린다
+      [].slice.call(document.querySelectorAll('div,ul,section,main')).forEach(function (d) {
+        if (d.scrollHeight > d.clientHeight + 200 && /(auto|scroll)/.test(getComputedStyle(d).overflowY)) d.scrollTop = d.scrollHeight;
+      });
+      if (h === lastH) same++; else { same = 0; lastH = h; }
+      if (same >= 6 || n > 60) clearInterval(scroller);
+    }, 500);
   }
 
   // ---- 네이버 화면 정보 기록 (평형 항목 글자·주소) ----

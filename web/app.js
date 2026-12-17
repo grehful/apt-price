@@ -230,13 +230,14 @@
       if (window.Land.status) window.Land.status(msg);
       const before = lastCap[it.id] || 0;
       // 평형도 고르지 않고 연다 (앱이 평형별로 나눠 계산)
-      openNaver(plainNaverUrl(it), it.id, []);
+      openNaver(plainNaverUrl(it), it.id, ['scroll']); // 화면을 끝까지 내려 매물을 모두 받게
       naverOpen = { id: it.id, withPy: true };
       const t0 = Date.now();
-      while (!rpa.stop && Date.now() - t0 < 15000) {
+      while (!rpa.stop && Date.now() - t0 < 40000) {
         await sleep(250);
         const lc = lastCap[it.id] || 0;
-        if (lc > before && Date.now() - lc > 1200) break; // 매물을 받고 1.2초 동안 더 안 오면 다음으로
+        if (lc > before && Date.now() - lc > 3000) break; // 매물이 3초 동안 더 안 오면(끝까지 다 받음) 다음으로
+        if (lc <= before && Date.now() - t0 > 15000) break; // 15초 동안 하나도 못 받으면 건너뜀
       }
       if ((lastCap[it.id] || 0) > before) done++;
     }
