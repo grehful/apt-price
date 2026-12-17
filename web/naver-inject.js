@@ -167,7 +167,23 @@
         chips.push(full + ' <' + el.tagName.toLowerCase() + '>');
         if (chips.length >= 40) return false;
       });
-      var key = JSON.stringify({ u: location.href, links: [], chips: chips });
+      // 면적 선택 목록과 '유사면적' 부분의 생김새(HTML)를 줄여서 기록
+      var shrink = function (el, max) {
+        if (!el) return '';
+        var h = el.outerHTML.replace(/\s(style|d|src|srcset|data-[\w-]*src)="[^"]*"/g, '').replace(/<svg[\s\S]*?<\/svg>/g, '<svg/>').replace(/\s+/g, ' ');
+        return h.slice(0, max);
+      };
+      var areaLi = null, simEl = null;
+      eachText(function (t, el) {
+        if (!areaLi && /\(전용\s*[\d.]+/.test(t)) areaLi = el;
+        if (!simEl && /유사\s?(면적|평형)/.test(t)) simEl = el;
+        if (areaLi && simEl) return false;
+      });
+      var box = areaLi;
+      for (var up = 0; box && up < 4 && !/^(UL|OL)$/.test(box.tagName) && box.getAttribute('role') !== 'listbox'; up++) box = box.parentElement;
+      var simBox = simEl;
+      for (var up2 = 0; simBox && up2 < 3 && !/^(BUTTON|LABEL|LI)$/.test(simBox.tagName); up2++) simBox = simBox.parentElement;
+      var key = JSON.stringify({ u: location.href, links: [], chips: chips, areaHtml: shrink(box || areaLi, 1800), simHtml: shrink(simBox || simEl, 500) });
       if (key === lastDiag) return;
       lastDiag = key;
       window.LandSpy.diag(key);

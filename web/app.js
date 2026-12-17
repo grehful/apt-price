@@ -59,7 +59,7 @@
   window.__diag = (cid, json) => {
     if (!cid) return;
     let o; try { o = JSON.parse(json); } catch (e) { return; }
-    diagFor(cid).page = { at: Date.now(), url: o.u, links: o.links || [], chips: o.chips || [] };
+    diagFor(cid).page = { at: Date.now(), url: o.u, links: o.links || [], chips: o.chips || [], areaHtml: o.areaHtml || '', simHtml: o.simHtml || '' };
     const types = [];
     for (const l of o.links || []) {
       const m = String(l.h || '').match(/PyeongTypeNumbers?=(\d+)(?:[,&]|$)/i);
@@ -92,11 +92,8 @@
   };
   const DAY = 86400000;
   // 매매 + 고른 평형(단지의 평형 번호를 알면) 으로 여는 새 네이버 주소
-  const naverUrl = it => {
-    const nums = Naver.pyeongNumbers(it.ptypes, it.pys);
-    return `https://fin.land.naver.com/complexes/${it.id}?tab=article&articleTradeTypes=A1` +
-      (nums.length ? `&articlePyeongTypeNumbers=${nums.join(',')}` : '');
-  };
+  // 평형 번호(articlePyeongTypeNumbers)를 주소에 넣으면 네이버가 '유사면적 묶기'를 꺼버려서 넣지 않는다
+  const naverUrl = it => `https://fin.land.naver.com/complexes/${it.id}?tab=article&articleTradeTypes=A1`;
   let naverOpen = null; // {id, withPy} 지금 네이버 화면에 열린 단지
   const sessionPtypes = {};
   function mergePtypes(it, types) {
@@ -146,7 +143,7 @@
   }
   function openItemNaver(it) {
     const url = naverUrl(it);
-    naverOpen = { id: it.id, withPy: /articlePyeongTypeNumbers/.test(url) };
+    naverOpen = { id: it.id, withPy: true }; // 다시 열기 안 함
     openNaver(url, it.id, it.pys);
   }
   function openNaver(url, cid, pys) {
@@ -161,9 +158,9 @@
     cid = cid || Naver.findComplexId(url, '');
     if (!cid) return;
     let types = Naver.extractPyeongTypes(j);
-    if (/pyeong/i.test(url)) {
+    if (/front-api\/.*pyeong/i.test(url)) {
       types = types.concat(Naver.extractPyeongGroups(j));
-      diagFor(cid).groupsRaw = body.slice(0, 1500); // 문제 해결용 원본 일부
+      diagFor(cid).groupsRaw = body.slice(0, 2500); // 문제 해결용 원본 일부
     }
     if (/article\/list/i.test(url) && !diagFor(cid).itemRaw) {
       const first = (j.result && j.result.list || j.list || [])[0];
@@ -334,13 +331,14 @@
     const nums = Naver.pyeongNumbers(it.ptypes, it.pys);
     const lines = [
       `평형 번호: ${(it.ptypes || []).map(t => t.no + '=' + (t.ex ? '전용' + Math.round(t.ex) : t.sup ? '공급' + Math.round(t.sup) : '?')).join(', ') || '아직 모름'}`,
-      `고른 평형 번호: ${nums.join(',') || '없음'}`,
+      `고른 평형 번호: ${nums.join(',') || '없음'} (주소에는 넣지 않음)`,
       `여는 주소: ${naverUrl(it)}`,
     ];
     if (d && d.page) {
       lines.push(`화면 주소: ${d.page.url}`);
       lines.push(`면적 글자: ${d.page.chips.join(' | ') || '없음'}`);
-      lines.push(`평형 링크: ${d.page.links.map(l => l.t + ' → ' + l.h).join(' | ') || '없음'}`);
+      lines.push(`면적 선택 부분: ${d.page.areaHtml || '없음'}`);
+      lines.push(`유사면적 부분: ${d.page.simHtml || '없음'}`);
     } else lines.push('화면 정보: 이번 실행에서 네이버에서 보기를 아직 안 열었어요');
     if (d && d.apis.length) lines.push('받은 데이터:', ...d.apis);
     if (d && d.groupsRaw) lines.push('평형 그룹 원본:', d.groupsRaw);
