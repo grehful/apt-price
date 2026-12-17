@@ -172,6 +172,7 @@
     let j; try { j = JSON.parse(body); } catch (e) { return; }
     cid = cid || Naver.findComplexId(url, '');
     if (!cid) return;
+    if (!/gfp|auth\/mount|community/i.test(url)) lastAny[cid] = Date.now();
     let types = Naver.extractPyeongTypes(j);
     if (/front-api\/.*pyeong/i.test(url)) {
       types = types.concat(Naver.extractPyeongGroups(j));
@@ -221,6 +222,7 @@
 
   // ---- 전체 업데이트: 단지마다 네이버 화면을 열어 매물을 받고 다음 단지로 ----
   const lastCap = {}; // {id: 마지막으로 매물 목록을 받은 시각}
+  const lastAny = {}; // {id: 마지막으로 아무 데이터나 받은 시각}
   let rpa = null;
   // 거래유형을 정하지 않고 열어서 매매·전세 매물을 함께 받는다 (전세 호가도 채우려고)
   const plainNaverUrl = it => `https://fin.land.naver.com/complexes/${it.id}?tab=article&articleTradeTypes=A1-B1`;
@@ -247,15 +249,30 @@
         if (lc > before && Date.now() - lc > 3000) break; // 매물이 3초 동안 더 안 오면(끝까지 다 받음) 다음으로
         if (lc <= before && Date.now() - t0 > 15000) break; // 15초 동안 하나도 못 받으면 건너뜀
       }
+      // 이어서 '시세' 탭을 눌러 실거래 데이터도 받는다
+      if (!rpa.stop && window.Land.clickNaverTab) {
+        if (window.Land.status) window.Land.status(msg + ' · 실거래가');
+        const dealsBefore = (it.deals || []).length;
+        window.Land.clickNaverTab('시세');
+        const t1 = Date.now(), any0 = lastAny[it.id] || 0;
+        while (!rpa.stop && Date.now() - t1 < 10000) {
+          await sleep(250);
+          const la = lastAny[it.id] || 0;
+          if (la > any0 && Date.now() - la > 2000) break; // 시세 데이터가 2초 동안 더 안 오면 다음으로
+        }
+        it.dealsGot = (it.deals || []).length - dealsBefore;
+      }
       if ((lastCap[it.id] || 0) > before) done++;
     }
     const stopped = rpa.stop;
     rpa = null;
     if (window.Land.status) window.Land.status('');
     if (!stopped && window.Land.closeNaver) window.Land.closeNaver();
-    showMsg(stopped ? `업데이트를 멈췄어요. ${done}개 단지는 최신 가격으로 바뀌었어요.`
+    const dealSum = list.reduce((n, it) => n + Math.max(0, it.dealsGot || 0), 0);
+    const dealNote = dealSum ? ` 실거래 ${dealSum}건도 새로 받았어요.` : ' 실거래는 아직 못 읽었어요(네이버 연결 정보에 원본이 기록돼요).';
+    showMsg((stopped ? `업데이트를 멈췄어요. ${done}개 단지는 최신 가격으로 바뀌었어요.`
       : done === list.length ? (list.length > 1 ? `${done}개 단지 모두 최신 가격으로 바꿨어요.` : '')
-      : `${list.length}개 중 ${done}개만 바꿨어요. 나머지는 네이버에서 매물을 받지 못했어요.`);
+      : `${list.length}개 중 ${done}개만 바꿨어요. 나머지는 네이버에서 매물을 받지 못했어요.`) + dealNote);
     render();
   }
 

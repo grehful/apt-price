@@ -256,6 +256,17 @@
     }, 200);
   }
 
+  // ---- 앱이 부르면 탭(예: '시세')을 누른다 ----
+  window.__aptClickTab = function (name) {
+    var hit = null;
+    [].slice.call(document.querySelectorAll('a,button,li,[role=tab]')).some(function (e) {
+      if (text(e) === name && e.getClientRects().length) { hit = e; return true; }
+      return false;
+    });
+    if (hit) { window.scrollTo(0, 0); hit.click(); return true; }
+    return false;
+  };
+
   // ---- 전체 업데이트 때: 화면을 끝까지 내려서 매물을 모두 불러오게 한다 ----
   if (window.__aptScroll && !window.__aptScrolling) {
     window.__aptScrolling = true;

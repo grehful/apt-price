@@ -703,6 +703,16 @@ public class MainActivity extends Activity {
             });
         }
 
+        /** 네이버 화면의 탭(예: '시세')을 누른다 */
+        @JavascriptInterface
+        public void clickNaverTab(final String name) {
+            runOnUiThread(new Runnable() {
+                @Override public void run() {
+                    naver.evaluateJavascript("window.__aptClickTab&&window.__aptClickTab(" + JSONObject.quote(name) + ")", null);
+                }
+            });
+        }
+
         @JavascriptInterface
         public void closeNaver() {
             runOnUiThread(new Runnable() {
