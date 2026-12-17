@@ -146,3 +146,4 @@ table.cmpt th i{display:block;font-style:normal;color:var(--mute);font-size:12px
 .aplab{margin:4px 0 0;font-size:13px;color:var(--mute)}
 #apTime{min-height:44px;border:1px solid var(--line);border-radius:10px;padding:0 12px;background:var(--bg);color:var(--ink);font-size:18px}
 .apbtns{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.icon{display:inline-flex;align-items:center;justify-content:center;min-width:44px;padding:0}

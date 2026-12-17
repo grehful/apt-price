@@ -873,7 +873,10 @@
   }
   function renderAuto() {
     const row = $('#autoRow');
-    row.hidden = !window.Land || !window.Land.getSchedule || !items.length;
+    const avail = !!(window.Land && window.Land.getSchedule) && items.length > 0;
+    // 설정해서 켜져 있으면 메인 화면에서는 숨기고, 위쪽 시계 단추로만 연다
+    row.hidden = !avail || sched.on;
+    $('#clockBtn').hidden = !avail || !sched.on;
     if (row.hidden) return;
     const dl = (DAYOPTS.find(d => d[0] === sched.days) || DAYOPTS[0])[1];
     const nx = sched.next ? new Date(sched.next) : null;
@@ -886,6 +889,10 @@
     $('#apDays').innerHTML = DAYOPTS.map(([v, t]) => `<button type="button" class="chip${draft.days === v ? ' on' : ''}" data-days="${v}">${t}</button>`).join('');
     $('#apTime').value = `${pad2(draft.h)}:${pad2(draft.m)}`;
   }
+  $('#clockBtn').addEventListener('click', () => {
+    draft = { on: true, h: sched.h, m: sched.m, days: sched.days || 1 };
+    $('#autoPanel').hidden = false; renderPanel();
+  });
   $('#autoRow').addEventListener('click', e => {
     if (!e.target.closest('#apOpen')) return;
     draft = { on: sched.on || true, h: sched.h, m: sched.m, days: sched.days || 1 };
