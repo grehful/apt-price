@@ -185,7 +185,7 @@
   };
   if ((window.__aptPys || []).length && /complexes\/\d+/.test(location.pathname) && window.__aptPickFor !== location.pathname) {
     window.__aptPickFor = location.pathname;
-    var st = 0, tries = 0, opened = 0;
+    var st = 0, tries = 0, opened = 0, stuck = 0;
     var picker = setInterval(function () {
       tries++;
       if (tries > 40 || st === 4) { clearInterval(picker); return; }
@@ -216,15 +216,18 @@
         if (st === 2) {
           var want = window.__aptPys, rows = [], seen = [];
           eachText(function (t, el) {
-            // '109.2A㎡ (84.99A)' 또는 '109㎡ (84.99)' 같은 줄
-            var m = t.match(/^([\d.]+)\s*[A-Z]{0,2}\s*(㎡|m²|m2)\s*\(\s*(전용\s*)?([\d.]+)/);
+            // '109.2A㎡ (84.99A)', '109㎡ (84.99)', '136~138㎡ (108~110)' 같은 줄
+            var m = t.match(/^([\d.]+)(?:\s*~\s*[\d.]+)?\s*[A-Z]{0,2}\s*(㎡|m²|m2)\s*\(\s*(전용\s*)?([\d.]+)(?:\s*~\s*([\d.]+))?/);
             if (!m || !visible(el)) return;
+            var exv = m[5] ? (parseFloat(m[4]) + parseFloat(m[5])) / 2 : parseFloat(m[4]);
             var row = rowOf(el);
             if (seen.indexOf(row) >= 0) return;
             seen.push(row);
-            rows.push({ row: row, band: bandEx2(parseFloat(m[4])) });
+            rows.push({ row: row, band: bandEx2(exv) });
           });
-          if (!rows.length) return;
+          stuck++;
+          if (!rows.length) { if (stuck > 4) st = 3; return; } // 줄을 못 읽어도 '적용'은 누른다
+          if (stuck > 12) { st = 3; return; }
           // 한 번에 하나씩만 누른다 (누를 때마다 목록이 다시 그려질 수 있어서)
           for (var i = 0; i < rows.length; i++) {
             var on = isGreen(rows[i].row), need = want.indexOf(rows[i].band) >= 0;
@@ -233,8 +236,13 @@
           st = 3; return;
         }
         if (st === 3) {
-          var apply = findText(/^적용$/, 4);
-          if (apply) { apply.click(); st = 4; }
+          var apply = findText(/^적용(하기)?$/, 6);
+          if (apply) {
+            var btn = apply;
+            for (var up3 = 0; btn && up3 < 3 && btn.tagName !== 'BUTTON'; up3++) btn = btn.parentElement;
+            (btn && btn.tagName === 'BUTTON' ? btn : apply).click();
+            st = 4;
+          }
         }
       } catch (e) { window.__aptPickErr = String(e); st = 4; }
     }, 700);
