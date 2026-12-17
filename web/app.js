@@ -670,7 +670,7 @@
   const DRANGES = [5, 15, 30];
 
   function drawDist(A, B) {
-    $('#cDistLabel').textContent = `${cPy}평형 ${dTrade} 매물·실거래 가격`;
+    $('#cDistLabel').textContent = `호가 · ${cPy}평형 ${dTrade} (네이버 매물, 등록일 기준)`;
     $('#dTrades').innerHTML = ['매매', '전세'].map(t => `<button type="button" class="chip${t === dTrade ? ' on' : ''}" data-dt="${t}">${t}</button>`).join('');
     $('#dRanges').innerHTML = DRANGES.map(d => `<button type="button" class="chip${d === dDays ? ' on' : ''}" data-dd="${d}">${d}일</button>`).join('');
     const now = Date.now(), from = now - dDays * DAY;
@@ -681,7 +681,7 @@
         c: i ? 'b' : 'a', name: it ? it.name : '',
         regs: L0.filter(a => a.rt && a.rt >= from - DAY).map(a => ({ t: Math.min(a.rt + DAY / 2, now), v: a.price })),
         noDate: L0.filter(a => !a.rt).length,
-        deals: it ? dealsFor(it, cPy, dTrade).filter(x => x.t >= from).map(x => ({ t: x.t + DAY / 2, v: x.price })) : [],
+        deals: [], // 호가 그림에는 실거래를 넣지 않는다
       };
     });
     const svg = $('#cDist');
@@ -713,9 +713,9 @@
     const jit = (arr) => { const seen = {}; return arr.map(p => { const k = Math.floor(p.t / DAY); seen[k] = (seen[k] || 0) + 1; return { ...p, dx: ((seen[k] - 1) % 5 - 2) * 3 }; }); };
     for (const s of S) for (const p of jit(s.regs)) el('circle', { cx: x(p.t) + p.dx, cy: y(p.v), r: 3.5, class: 'p' + s.c, 'fill-opacity': 0.55 });
     for (const s of S) for (const p of s.deals) el('circle', { cx: x(p.t), cy: y(p.v), r: 5, class: 'd' + s.c + '2' });
-    $('#cDistLegend').innerHTML = S.map(s => `<span><i class="lg-${s.c}"></i>${esc(s.name)} 매물 ${s.regs.length}건${s.deals.length ? ` · 실거래 ${s.deals.length}건` : ''}</span>`).join('');
+    $('#cDistLegend').innerHTML = S.map(s => `<span><i class="lg-${s.c}"></i>${esc(s.name)} 매물 ${s.regs.length}건</span>`).join('');
     const nd = S[0].noDate + S[1].noDate;
-    $('#cDistNote').textContent = `점: 매물(등록일) · 테두리 큰 점: 실거래(거래일)` + (nd ? ` · 등록일 없는 매물 ${nd}건은 빠짐(전체 업데이트하면 채워져요)` : '');
+    $('#cDistNote').textContent = `점: 매물 하나(등록일 위치)` + (nd ? ` · 등록일 없는 매물 ${nd}건은 빠짐(전체 업데이트하면 채워져요)` : '');
   }
 
   // 매물 목록 비교: 단지별 싼 순서
@@ -769,14 +769,15 @@
 
   function drawCmp(A, B) {
     const R0 = RANGES[cRange];
-    $('#cLabel').textContent = `최근 ${R0.label} ${cPy}평형 ${cTrade} 추이`;
+    $('#cLabel').textContent = `실거래가 · 최근 ${R0.label} ${cPy}평형 ${cTrade}`;
     const now = Date.now(), from = now - R0.days * DAY, key = cTrade === '매매' ? 's' : 'j';
     const askOf = it => it ? (it.hist || []).filter(h => h.py === cPy && h[key] != null)
       .map(h => ({ t: Math.min(Date.parse(h.d + 'T12:00:00'), now), v: h[key] })).filter(p => p.t >= from).sort((a, b) => a.t - b.t) : [];
     const dealOf = it => it ? dealsFor(it, cPy, cTrade).filter(x => x.t >= from) : [];
     const regOf = it => it ? (it.arts || []).filter(a => a.trade === cTrade && a.rt && Naver.bandOf(a) === cPy && a.rt >= from - DAY)
       .map(a => ({ t: Math.min(a.rt + DAY / 2, now), v: a.price })) : [];
-    const S = [{ ask: askOf(A), deals: dealOf(A), regs: regOf(A), c: 'a' }, { ask: askOf(B), deals: dealOf(B), regs: regOf(B), c: 'b' }];
+    // 실거래가 그래프: 실거래만 그린다 (호가는 아래 '호가' 그림에서)
+    const S = [{ ask: [], deals: dealOf(A), regs: [], c: 'a' }, { ask: [], deals: dealOf(B), regs: [], c: 'b' }];
     const svg = $('#cSvg');
     while (svg.firstChild) svg.removeChild(svg.firstChild);
     const W = svg.clientWidth || 340, H = CH, L = 48, Rr = 12, T = CT, Bt = CB;
@@ -786,7 +787,7 @@
     S.forEach(s => { s.ask.forEach(p => vals.push(p.v)); s.deals.forEach(d => vals.push(d.price)); s.regs.forEach(p => vals.push(p.v)); });
     const trendN = vals.length;
     $('#cEmpty').hidden = trendN > 0;
-    if (!trendN) $('#cEmpty').textContent = '이 기간에 등록된 매물이 없어요. 등록일이 없다면 전체 업데이트를 한 번 해주세요.';
+    if (!trendN) $('#cEmpty').textContent = '이 기간의 실거래 기록이 아직 없어요. 네이버 실거래 데이터를 읽게 되면 여기에 나와요.';
     let lo = vals.length ? Math.min(...vals) : 0, hi = vals.length ? Math.max(...vals) : 10000;
     const pad = Math.max((hi - lo) * 0.15, hi * 0.02, 300); lo = Math.max(0, lo - pad); hi += pad;
     const step = [1000, 2000, 2500, 5000, 10000, 20000, 50000].find(st => (hi - lo) / st <= 5) || 100000;
@@ -810,9 +811,10 @@
       for (const p of s.regs) (byDay[Math.floor(p.t / DAY)] = byDay[Math.floor(p.t / DAY)] || []).push(p.v);
       const rl = Object.keys(byDay).sort((a, b) => a - b).map(k => ({ t: Math.min((+k + 0.5) * DAY, now), v: Naver.median(byDay[k]) }));
       if (rl.length > 1) el('polyline', { points: rl.map(p => x(p.t) + ',' + y(p.v)).join(' '), class: 'l' + s.c, 'stroke-dasharray': '5 4', 'stroke-width': 1.8 });
-      for (const d of s.deals) el('circle', { cx: x(d.t), cy: y(d.price), r: 4.5, class: 'd' + s.c + '2' });
+      if (s.deals.length > 1) el('polyline', { points: s.deals.slice().sort((p, q) => p.t - q.t).map(d => x(d.t) + ',' + y(d.price)).join(' '), class: 'l' + s.c, 'stroke-width': 1.5, 'stroke-opacity': 0.6 });
+      for (const d of s.deals) el('circle', { cx: x(d.t), cy: y(d.price), r: 4.5, class: 'p' + s.c });
     }
-    $('#cLegend').innerHTML = `<span><i class="lg-a"></i>${esc(A ? A.name : '')}</span><span><i class="lg-b"></i>${esc(B ? B.name : '')}</span><span>흐린 점: 매물(등록일) · 점선: 등록일별 중간값 · 실선: 호가 기록 · 테두리 점: 실거래</span>`;
+    $('#cLegend').innerHTML = `<span><i class="lg-a"></i>${esc(A ? A.name : '')}</span><span><i class="lg-b"></i>${esc(B ? B.name : '')}</span><span>점: 실거래(거래일)</span>`;
   }
 
   $('#cmpBtn').addEventListener('click', openCmp);
