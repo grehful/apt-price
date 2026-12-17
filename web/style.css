@@ -36,7 +36,7 @@ td i{font-style:normal;color:var(--mute);font-size:12px;margin-left:2px}
 .go{background:var(--acc);color:#fff;border:0;font-weight:700}
 .nv{background:var(--nv);color:#fff;border:0;font-weight:700}
 .empty{text-align:center;color:var(--mute);padding:36px 16px;border:2px dashed var(--line);border-radius:14px}
-.note{color:var(--mute);font-size:12px;padding:18px 0 calc(env(safe-area-inset-bottom) + 28px)}
+.note{color:var(--mute);font-size:12px;padding:18px 0 8px}
 .spin{display:inline-block;width:14px;height:14px;border:2px solid var(--line);border-top-color:var(--acc);border-radius:50%;animation:r 1s linear infinite;vertical-align:-2px;margin-right:6px}
 @keyframes r{to{transform:rotate(360deg)}}
 .chips{display:flex;gap:6px;width:100%;margin-top:2px}
@@ -148,3 +148,8 @@ table.cmpt th i{display:block;font-style:normal;color:var(--mute);font-size:12px
 #apTime{min-height:44px;border:1px solid var(--line);border-radius:10px;padding:0 12px;background:var(--bg);color:var(--ink);font-size:18px}
 .apbtns{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .icon{display:inline-flex;align-items:center;justify-content:center;min-width:44px;padding:0}
+.credits{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:18px 16px 20px;margin:8px 0 calc(env(safe-area-inset-bottom) + 28px);text-align:center}
+.credits p{margin:0;display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:baseline;padding:4px 0}
+.credits .ct{display:block;font-weight:700;color:var(--mute);letter-spacing:.2em;font-size:14px;margin-bottom:8px}
+.credits i{text-align:right;color:var(--mute);font-size:15px}
+.credits b{text-align:left;font-size:19px}
