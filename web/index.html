@@ -22,7 +22,7 @@
   </form>
   <button id="browse" class="ghost wide">네이버 부동산에서 찾아 추가</button>
   <div id="msg" class="msg" hidden></div>
-  <div class="bar"><span id="cnt"></span><button id="rpa" class="rpa" hidden>전체 업데이트</button></div>
+  <div class="bar"><span id="cnt"></span><span class="barbtns"><button id="cmpBtn" class="ghost" hidden>비교</button><button id="rpa" class="rpa" hidden>전체 업데이트</button></span></div>
   <div id="list"></div>
   <p class="note">가격은 네이버 부동산에 올라온 매물 호가 범위예요(실거래가 아님). 실거래가와 매물 상세는 ‘네이버에서 보기’로 확인하세요.</p>
 </div>
@@ -30,6 +30,24 @@
 <section id="detail" class="panel" hidden>
   <div class="gbar"><button id="dClose" class="gx" aria-label="목록으로">←</button><h2 id="dTitle"></h2></div>
   <div class="gbody" id="dBody"></div>
+</section>
+
+<section id="cmp" class="panel" hidden>
+  <div class="gbar"><button id="cClose" class="gx" aria-label="목록으로">←</button><h2>단지 비교</h2></div>
+  <div class="gbody">
+    <div class="cpick">
+      <label><span class="dot da"></span><select id="cA" aria-label="첫 번째 단지"></select></label>
+      <label><span class="dot db"></span><select id="cB" aria-label="두 번째 단지"></select></label>
+    </div>
+    <div class="chips" id="cPys"></div>
+    <div id="cTable"></div>
+    <div class="chips" id="cTrades"></div>
+    <div class="chips" id="cRanges"></div>
+    <p class="glabel" id="cLabel"></p>
+    <svg id="cSvg" role="img" aria-label="두 단지 가격 추이"></svg>
+    <div class="legend" id="cLegend"></div>
+    <div id="cEmpty" class="st" hidden></div>
+  </div>
 </section>
 
 <section id="graph" class="panel" hidden>

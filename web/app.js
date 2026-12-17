@@ -338,6 +338,7 @@
   function render() {
     $('#cnt').textContent = items.length ? `${items.length}개 단지` : '';
     $('#rpa').hidden = !items.length;
+    $('#cmpBtn').hidden = items.length < 2;
     $('#rpa').disabled = !!rpa;
     $('#rpa').textContent = rpa ? '업데이트 중…' : '전체 업데이트';
     const L = $('#list');
@@ -357,6 +358,7 @@
       }).join('')}</tbody></table>`;
     }
     renderDetail();
+    if (cmpOpen) renderCmp();
   }
 
   // ---- 상세 화면 ----
@@ -513,7 +515,12 @@
     drawGraph();
   }
   function closeGraph() { graphId = null; $('#graph').hidden = true; if (!detailId) document.body.style.overflow = ''; }
-  window.__back = () => { if (graphId) { closeGraph(); return true; } if (detailId) { closeDetail(); return true; } return false; };
+  window.__back = () => {
+    if (graphId) { closeGraph(); return true; }
+    if (detailId) { closeDetail(); return true; }
+    if (cmpOpen) { closeCmp(); return true; }
+    return false;
+  };
 
   function dealsFor(it, py, trade) {
     return (it.deals || []).filter(x => x.trade === trade && (Naver.bandOf(x) === py ||
@@ -601,6 +608,115 @@
   $('#gTrades').addEventListener('click', e => { const c = e.target.closest('[data-gt]'); if (c) { gTrade = c.dataset.gt; drawGraph(); } });
   $('#gNaver').addEventListener('click', () => { const it = items.find(x => x.id === graphId); if (it) openItemNaver(it); });
   window.addEventListener('resize', () => { if (graphId) drawGraph(); });
+
+  // ---- 두 단지 비교 ----
+  let cmpOpen = false, cPy = 33, cTrade = '매매', cRange = '3m';
+  let cSel = (() => { try { return JSON.parse(localStorage.getItem('apt-cmp') || 'null') || {}; } catch (e) { return {}; } })();
+
+  function openCmp() {
+    cmpOpen = true;
+    if (!items.find(x => x.id === cSel.a)) cSel.a = items[0] && items[0].id;
+    if (!items.find(x => x.id === cSel.b) || cSel.b === cSel.a) cSel.b = (items.find(x => x.id !== cSel.a) || {}).id;
+    $('#cmp').hidden = false;
+    document.body.style.overflow = 'hidden';
+    renderCmp();
+  }
+  function closeCmp() { cmpOpen = false; $('#cmp').hidden = true; document.body.style.overflow = ''; }
+
+  function statsOf(it, py) {
+    if (!it) return null;
+    const g = (it.arts || []).filter(a => Naver.bandOf(a) === py);
+    const sale = g.filter(a => a.trade === '매매').map(a => a.price);
+    const jeon = g.filter(a => a.trade === '전세').map(a => a.price);
+    const ms = Naver.median(sale), mj = Naver.median(jeon);
+    const tr = it.arts ? taxRow(it, py) : null;
+    const lo = a => a.length ? Math.min(...a) : null, hi = a => a.length ? Math.max(...a) : null;
+    return {
+      sale: { n: sale.length, lo: lo(sale), hi: hi(sale), med: ms },
+      jeon: { n: jeon.length, lo: lo(jeon), hi: hi(jeon), med: mj },
+      ratio: ms && mj ? Math.round(mj / ms * 100) : null,
+      gongsi: tr ? tr.gongsi : null, tax: tr ? tr.total : null, at: it.at,
+    };
+  }
+
+  function renderCmp() {
+    if (!cmpOpen) return;
+    try { localStorage.setItem('apt-cmp', JSON.stringify(cSel)); } catch (e) {}
+    const opts = sel => items.map(x => `<option value="${esc(x.id)}"${x.id === sel ? ' selected' : ''}>${esc(x.name)}</option>`).join('');
+    $('#cA').innerHTML = opts(cSel.a); $('#cB').innerHTML = opts(cSel.b);
+    const A = items.find(x => x.id === cSel.a), B = items.find(x => x.id === cSel.b);
+    $('#cPys').innerHTML = Naver.PYS.map(p => `<button type="button" class="chip${p === cPy ? ' on' : ''}" data-cpy="${p}">${p}평</button>`).join('');
+    const sa = statsOf(A, cPy), sb = statsOf(B, cPy);
+    const rng = x => !x.n ? '-' : x.lo === x.hi ? Naver.fmt(x.lo) : `${Naver.fmt(x.lo)}~${Naver.fmt(x.hi)}`;
+    const f = v => v == null ? '-' : esc(Naver.fmt(v));
+    const row = (k, va, vb) => `<tr><td class="k">${k}</td><td>${va}</td><td>${vb}</td></tr>`;
+    let diff = '';
+    if (sa && sb && sa.sale.med && sb.sale.med && A !== B) {
+      const d = sb.sale.med - sa.sale.med;
+      diff = d === 0 ? `<p class="cdiff">매매 중간값이 <b>같아요</b>.</p>`
+        : `<p class="cdiff">${esc((d > 0 ? B : A).name)}이(가) 매매 중간값 기준 <b>${esc(Naver.fmt(Math.abs(d)))}</b> 더 비싸요.</p>`;
+    }
+    $('#cTable').innerHTML = `<table class="cmpt"><thead><tr><th>${cPy}평형</th><th><span class="dot da"></span> ${esc(A ? A.name : '-')}</th><th><span class="dot db"></span> ${esc(B ? B.name : '-')}</th></tr></thead><tbody>
+      ${row('매매 호가', `<b>${rng(sa.sale)}</b><i>${sa.sale.n}건</i>`, `<b>${rng(sb.sale)}</b><i>${sb.sale.n}건</i>`)}
+      ${row('매매 중간값', f(sa.sale.med), f(sb.sale.med))}
+      ${row('전세 호가', `${rng(sa.jeon)}<i>${sa.jeon.n}건</i>`, `${rng(sb.jeon)}<i>${sb.jeon.n}건</i>`)}
+      ${row('전세 중간값', f(sa.jeon.med), f(sb.jeon.med))}
+      ${row('전세가율', sa.ratio ? sa.ratio + '%' : '-', sb.ratio ? sb.ratio + '%' : '-')}
+      ${row('공시가격', f(sa.gongsi), f(sb.gongsi))}
+      ${row('보유세(연)', f(sa.tax), f(sb.tax))}
+      ${row('기준', esc(sa.at ? when(sa.at).split(' ')[0] : '-'), esc(sb.at ? when(sb.at).split(' ')[0] : '-'))}
+    </tbody></table>${diff}`;
+    $('#cTrades').innerHTML = ['매매', '전세'].map(t => `<button type="button" class="chip${t === cTrade ? ' on' : ''}" data-ct="${t}">${t}</button>`).join('');
+    $('#cRanges').innerHTML = Object.keys(RANGES).map(k => `<button type="button" class="chip${k === cRange ? ' on' : ''}" data-cr="${k}">${RANGES[k].label}</button>`).join('');
+    drawCmp(A, B);
+  }
+
+  function drawCmp(A, B) {
+    const R0 = RANGES[cRange];
+    $('#cLabel').textContent = `최근 ${R0.label} ${cPy}평형 ${cTrade} 추이`;
+    const now = Date.now(), from = now - R0.days * DAY, key = cTrade === '매매' ? 's' : 'j';
+    const askOf = it => it ? (it.hist || []).filter(h => h.py === cPy && h[key] != null)
+      .map(h => ({ t: Math.min(Date.parse(h.d + 'T12:00:00'), now), v: h[key] })).filter(p => p.t >= from).sort((a, b) => a.t - b.t) : [];
+    const dealOf = it => it ? dealsFor(it, cPy, cTrade).filter(x => x.t >= from) : [];
+    const S = [{ ask: askOf(A), deals: dealOf(A), c: 'a' }, { ask: askOf(B), deals: dealOf(B), c: 'b' }];
+    const svg = $('#cSvg');
+    while (svg.firstChild) svg.removeChild(svg.firstChild);
+    const W = svg.clientWidth || 340, H = 240, L = 48, Rr = 12, T = 14, Bt = 28;
+    svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+    const el = (n, a, txt) => { const e = document.createElementNS(NS, n); for (const k in a) e.setAttribute(k, a[k]); if (txt != null) e.textContent = txt; svg.appendChild(e); return e; };
+    const vals = [];
+    S.forEach(s => { s.ask.forEach(p => vals.push(p.v)); s.deals.forEach(d => vals.push(d.price)); });
+    $('#cEmpty').hidden = vals.length > 0;
+    if (!vals.length) $('#cEmpty').textContent = '아직 두 단지의 기록이 없어요. 전체 업데이트를 하는 날마다 호가가 하루 한 번씩 쌓여요.';
+    let lo = vals.length ? Math.min(...vals) : 0, hi = vals.length ? Math.max(...vals) : 10000;
+    const pad = Math.max((hi - lo) * 0.15, hi * 0.02, 300); lo = Math.max(0, lo - pad); hi += pad;
+    const step = [1000, 2000, 2500, 5000, 10000, 20000, 50000].find(st => (hi - lo) / st <= 5) || 100000;
+    lo = Math.floor(lo / step) * step; hi = Math.ceil(hi / step) * step;
+    const x = t => L + (t - from) / (now - from) * (W - L - Rr);
+    const y = v => T + (1 - (v - lo) / (hi - lo)) * (H - T - Bt);
+    for (let v = lo; v <= hi + 1; v += step) {
+      el('line', { x1: L, x2: W - Rr, y1: y(v), y2: y(v), class: 'grid' });
+      el('text', { x: L - 6, y: y(v) + 4, 'text-anchor': 'end', class: 'ax' }, Naver.fmt(v));
+    }
+    const d0 = new Date(from);
+    const tick = (t, label) => { el('line', { x1: x(t), x2: x(t), y1: T, y2: H - Bt, class: 'grid' }); el('text', { x: x(t), y: H - 8, 'text-anchor': 'middle', class: 'ax' }, label); };
+    if (cRange === '10d') { let d = new Date(d0.getFullYear(), d0.getMonth(), d0.getDate() + 1); while (d.getTime() <= now) { tick(d.getTime(), `${d.getMonth() + 1}/${d.getDate()}`); d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 2); } }
+    else { const sm = cRange === '1y' ? 2 : 1; let m = new Date(d0.getFullYear(), d0.getMonth() + 1, 1); while (m.getTime() <= now) { tick(m.getTime(), (m.getMonth() + 1) + '월'); m = new Date(m.getFullYear(), m.getMonth() + sm, 1); } }
+    for (const s of S) {
+      if (s.ask.length > 1) el('polyline', { points: s.ask.map(p => x(p.t) + ',' + y(p.v)).join(' '), class: 'l' + s.c });
+      for (const p of s.ask) el('circle', { cx: x(p.t), cy: y(p.v), r: 3.5, class: 'p' + s.c });
+      for (const d of s.deals) el('circle', { cx: x(d.t), cy: y(d.price), r: 4.5, class: 'd' + s.c + '2' });
+    }
+    $('#cLegend').innerHTML = `<span><i class="lg-a"></i>${esc(A ? A.name : '')}</span><span><i class="lg-b"></i>${esc(B ? B.name : '')}</span><span>선: 호가 중간값 · 연한 점: 실거래</span>`;
+  }
+
+  $('#cmpBtn').addEventListener('click', openCmp);
+  $('#cClose').addEventListener('click', closeCmp);
+  $('#cA').addEventListener('change', e => { cSel.a = e.target.value; renderCmp(); });
+  $('#cB').addEventListener('change', e => { cSel.b = e.target.value; renderCmp(); });
+  $('#cPys').addEventListener('click', e => { const c = e.target.closest('[data-cpy]'); if (c) { cPy = +c.dataset.cpy; renderCmp(); } });
+  $('#cTrades').addEventListener('click', e => { const c = e.target.closest('[data-ct]'); if (c) { cTrade = c.dataset.ct; renderCmp(); } });
+  $('#cRanges').addEventListener('click', e => { const c = e.target.closest('[data-cr]'); if (c) { cRange = c.dataset.cr; renderCmp(); } });
 
   renderForm();
   render();
