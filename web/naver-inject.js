@@ -188,12 +188,12 @@
     var st = 0, tries = 0, opened = 0, stuck = 0;
     var picker = setInterval(function () {
       tries++;
-      if (tries > 40 || st === 4) { clearInterval(picker); return; }
+      if (tries > 100 || st === 4) { clearInterval(picker); return; }
       try {
         var sheet = findText(/^면적\s?선택$/, 10);
         if (st === 0) {
           if (sheet) { st = 1; return; }
-          if (tries % 3 !== 1 || opened >= 3) return;
+          if (tries % 4 !== 1 || opened >= 3) return;
           // 매물 목록 위 필터의 면적 단추(예: '109.2A㎡', '면적')를 눌러 창을 연다
           var opener = null;
           [].slice.call(document.querySelectorAll('button,[role=button]')).some(function (b) {
@@ -226,8 +226,8 @@
             rows.push({ row: row, band: bandEx2(exv) });
           });
           stuck++;
-          if (!rows.length) { if (stuck > 4) st = 3; return; } // 줄을 못 읽어도 '적용'은 누른다
-          if (stuck > 12) { st = 3; return; }
+          if (!rows.length) { if (stuck > 6) st = 3; return; } // 줄을 못 읽어도 '적용'은 누른다
+          if (stuck > 20) { st = 3; return; }
           // 한 번에 하나씩만 누른다 (누를 때마다 목록이 다시 그려질 수 있어서)
           for (var i = 0; i < rows.length; i++) {
             var on = isGreen(rows[i].row), need = want.indexOf(rows[i].band) >= 0;
@@ -245,7 +245,7 @@
           }
         }
       } catch (e) { window.__aptPickErr = String(e); st = 4; }
-    }, 700);
+    }, 200);
   }
 
   // ---- 네이버 화면 정보 기록 (평형 항목 글자·주소) ----
