@@ -424,12 +424,14 @@ public class MainActivity extends Activity {
             if (ex >= 55 && ex < 66) return 25;
             if (ex >= 66 && ex < 80) return 30;
             if (ex >= 80 && ex <= 90) return 33;
+            if (ex >= 105 && ex <= 125) return 40;
             return 0;
         }
         double p = sup / 3.3058;
         if (p >= 22.5 && p < 27.5) return 25;
         if (p >= 27.5 && p < 31.5) return 30;
         if (p >= 31.5 && p < 36) return 33;
+        if (p >= 38 && p < 43.5) return 40;
         return 0;
     }
 

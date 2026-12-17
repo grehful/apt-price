@@ -74,11 +74,20 @@
     if (detailId === cid) renderDetail();
   };
 
+  // 유사면적 그룹을 처음 알게 되면, 고른 평형 그룹으로 한 번 다시 연다
+  function onGroups(cid, groups) {
+    const it0 = items.find(x => x.id === cid);
+    if (!it0) { sessionGroups[cid] = groups; return; }
+    const before = JSON.stringify(it0.pgroups || null);
+    it0.pgroups = groups;
+    if (JSON.stringify(groups) !== before) save();
+    if (naverOpen && naverOpen.id === cid && !naverOpen.withPy && Naver.repNumbers(it0.pgroups, it0.pys).length) openItemNaver(it0);
+  }
+
   function onTypes(cid, types) {
     const it0 = items.find(x => x.id === cid);
     if (!it0) { sessionPtypes[cid] = (sessionPtypes[cid] || []).concat(types); return; }
     if (mergePtypes(it0, types)) save();
-    if (naverOpen && naverOpen.id === cid && !naverOpen.withPy && Naver.pyeongNumbers(it0.ptypes, it0.pys).length) openItemNaver(it0);
   }
 
   // 네이버 화면에 보인 공시가격·보유세 (글자에서 읽은 값)
@@ -92,10 +101,16 @@
   };
   const DAY = 86400000;
   // 매매 + 고른 평형(단지의 평형 번호를 알면) 으로 여는 새 네이버 주소
-  // 평형 번호(articlePyeongTypeNumbers)를 주소에 넣으면 네이버가 '유사면적 묶기'를 꺼버려서 넣지 않는다
-  const naverUrl = it => `https://fin.land.naver.com/complexes/${it.id}?tab=article&articleTradeTypes=A1`;
+  // 매매 + 고른 평형 그룹. 그룹의 '대표 번호'만 넣어야 네이버가 유사면적 묶기를 유지한다
+  // (세부 평형 번호를 넣으면 묶기가 풀린다)
+  const naverUrl = it => {
+    const reps = Naver.repNumbers(it.pgroups, it.pys);
+    return `https://fin.land.naver.com/complexes/${it.id}?tab=article&articleTradeTypes=A1` +
+      (reps.length ? `&articlePyeongTypeNumbers=${reps.join(',')}` : '');
+  };
   let naverOpen = null; // {id, withPy} 지금 네이버 화면에 열린 단지
   const sessionPtypes = {};
+  const sessionGroups = {};
   function mergePtypes(it, types) {
     const m = new Map((it.ptypes || []).map(t => [t.no, t]));
     let added = false;
@@ -143,7 +158,7 @@
   }
   function openItemNaver(it) {
     const url = naverUrl(it);
-    naverOpen = { id: it.id, withPy: true }; // 다시 열기 안 함
+    naverOpen = { id: it.id, withPy: /articlePyeongTypeNumbers/.test(url) };
     openNaver(url, it.id, it.pys);
   }
   function openNaver(url, cid, pys) {
@@ -160,6 +175,8 @@
     let types = Naver.extractPyeongTypes(j);
     if (/front-api\/.*pyeong/i.test(url)) {
       types = types.concat(Naver.extractPyeongGroups(j));
+      const groups = Naver.extractGroups(j);
+      if (groups.length) onGroups(cid, groups);
       diagFor(cid).groupsRaw = body.slice(0, 2500); // 문제 해결용 원본 일부
     }
     if (/article\/list/i.test(url) && !diagFor(cid).itemRaw) {
@@ -218,6 +235,7 @@
     if (sessionDeals[id]) { mergeDeals(it, sessionDeals[id]); delete sessionDeals[id]; }
     if (sessionTax[id]) { mergeTax(it, sessionTax[id]); delete sessionTax[id]; }
     if (sessionPtypes[id]) { mergePtypes(it, sessionPtypes[id]); delete sessionPtypes[id]; }
+    if (sessionGroups[id]) { it.pgroups = sessionGroups[id]; delete sessionGroups[id]; }
     items.unshift(it); save(); render();
     if (!arts) refresh(it);
   }
@@ -331,7 +349,8 @@
     const nums = Naver.pyeongNumbers(it.ptypes, it.pys);
     const lines = [
       `평형 번호: ${(it.ptypes || []).map(t => t.no + '=' + (t.ex ? '전용' + Math.round(t.ex) : t.sup ? '공급' + Math.round(t.sup) : '?')).join(', ') || '아직 모름'}`,
-      `고른 평형 번호: ${nums.join(',') || '없음'} (주소에는 넣지 않음)`,
+      `유사면적 그룹: ${(it.pgroups || []).map(g => g.name + '=' + g.rep).join(', ') || '아직 모름'}`,
+      `고른 그룹 대표 번호: ${Naver.repNumbers(it.pgroups, it.pys).join(',') || '없음'}`,
       `여는 주소: ${naverUrl(it)}`,
     ];
     if (d && d.page) {

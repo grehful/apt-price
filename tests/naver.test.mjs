@@ -45,7 +45,7 @@ test('유사평형 묶음과 요약', () => {
   assert.equal(N.bandOf({ ex: 59.9 }), 25);
   assert.equal(N.bandOf({ ex: 74 }), 30);
   assert.equal(N.bandOf({ ex: 84.9 }), 33);
-  assert.equal(N.bandOf({ ex: 114 }), null);
+  assert.equal(N.bandOf({ ex: 130 }), null);
   assert.equal(N.bandOf({ ex: 52 }), null);
   assert.equal(N.bandOf({ ex: 55 }), 25);
   assert.equal(N.bandOf({ ex: 90 }), 33);
@@ -167,4 +167,21 @@ test('유사평형 묶음(pyeongGroups)에서 평형 번호', () => {
   assert.deepEqual(N.pyeongNumbers(b, [25]), [1]);
   const c = N.extractPyeongGroups({ isSuccess: true, result: [{ pyeongNo: 7, exclusiveArea: 76.5 }] });
   assert.deepEqual(N.pyeongNumbers(c, [30]), [7]);
+});
+
+test('유사면적 그룹 대표 번호 (실제 네이버 응답 모양)', () => {
+  const j = { isSuccess: true, result: [
+    { representativePyeongName: '12평', representativePyeongNumber: 1, pyeongTypes: [{ number: 1, name: '42A', supplyArea: 42.28, exclusiveArea: 27.68 }, { number: 3, supplyArea: 42.52, exclusiveArea: 27.68 }] },
+    { representativePyeongName: '24평', representativePyeongNumber: 5, pyeongTypes: [{ number: 4, supplyArea: 82.1, exclusiveArea: 59.99 }, { number: 5, supplyArea: 82.32, exclusiveArea: 59.99 }] },
+    { representativePyeongName: '33평', representativePyeongNumber: 10, pyeongTypes: [{ number: 10, supplyArea: 109.2, exclusiveArea: 84.99 }, { number: 18, supplyArea: 109.2, exclusiveArea: 84.99 }] },
+    { representativePyeongName: '41평', representativePyeongNumber: 21, pyeongTypes: [{ number: 21, supplyArea: 136.4, exclusiveArea: 124.22 }] },
+  ] };
+  const g = N.extractGroups(j);
+  assert.equal(g.length, 4);
+  assert.deepEqual(N.repNumbers(g, [33]), [10]);
+  assert.deepEqual(N.repNumbers(g, [25, 33]), [5, 10]);
+  assert.deepEqual(N.repNumbers(g, [40]), [21]);
+  assert.deepEqual(N.repNumbers(g, [30]), []);
+  assert.equal(N.bandOf({ ex: 114.9 }), 40);
+  assert.equal(N.bandOf({ ex: 99 }), null);
 });

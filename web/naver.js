@@ -1,7 +1,7 @@
 // 네이버 부동산 응답 해석 (앱과 테스트가 함께 쓰는 순수 함수)
 (function (root) {
   const ID_RE = /(?:complex(?:es)?\/(?:info\/)?|[?&](?:hscpNo|complexNo)=)(\d{2,10})/;
-  const PYS = [25, 30, 33];
+  const PYS = [25, 30, 33, 40];
 
   // 주소(최종 이동 주소 포함)나 페이지 본문에서 단지 번호 찾기
   function findComplexId(url, body) {
@@ -103,12 +103,14 @@
       if (a.ex >= 55 && a.ex < 66) return 25;
       if (a.ex >= 66 && a.ex < 80) return 30;
       if (a.ex >= 80 && a.ex <= 90) return 33;
+      if (a.ex >= 105 && a.ex <= 125) return 40;
       return null;
     }
     const p = a.sup / 3.3058;
     if (p >= 22.5 && p < 27.5) return 25;
     if (p >= 27.5 && p < 31.5) return 30;
     if (p >= 31.5 && p < 36) return 33;
+    if (p >= 38 && p < 43.5) return 40;
     return null;
   }
 
@@ -302,6 +304,30 @@
     return [...out.values()];
   }
 
+  // 네이버 유사면적 그룹: [{rep(대표 번호), name('33평'), types:[{no, ex, sup}]}]
+  function extractGroups(json) {
+    const out = [];
+    (function walk(v, d) {
+      if (d > 8 || !v || typeof v !== 'object') return;
+      if (Array.isArray(v)) { for (const x of v) walk(x, d + 1); return; }
+      if (v.representativePyeongNumber != null && Array.isArray(v.pyeongTypes)) {
+        const types = v.pyeongTypes.map(t => {
+          const ex = num(t.exclusiveArea ?? t.exclusiveSpace), sup = num(t.supplyArea ?? t.supplySpace);
+          return { no: parseInt(t.number ?? t.pyeongTypeNumber, 10), ex: isFinite(ex) ? ex : null, sup: isFinite(sup) ? sup : null };
+        });
+        out.push({ rep: parseInt(v.representativePyeongNumber, 10), name: String(v.representativePyeongName || ''), types });
+        return;
+      }
+      for (const k in v) walk(v[k], d + 1);
+    })(json, 0);
+    return out.filter(g => g.rep > 0);
+  }
+
+  // 고른 평형이 들어 있는 그룹의 대표 번호들 (유사면적 묶기를 유지한 채 고르는 번호)
+  function repNumbers(groups, pys) {
+    return (groups || []).filter(g => g.types.some(t => pys.includes(bandOf({ ex: t.ex, sup: t.sup })))).map(g => g.rep);
+  }
+
   // 고른 평형에 해당하는 평형 번호들
   function pyeongNumbers(types, pys) {
     return (types || []).filter(t => pys.includes(bandOf({ ex: t.ex, sup: t.sup }))).map(t => t.no).sort((a, b) => a - b);
@@ -358,7 +384,7 @@
     return String(t || '').split(/\s[:|\-–]\s/)[0].replace(/\s*-?\s*네이버.*$/, '').trim();
   }
 
-  const api = { extractPyeongGroups, extractPyeongTypes, pyeongNumbers, money, extractTax, PYS, findComplexId, parsePrice, fmt, extract, extractDeals, median, snapshot, hasMore, bandOf, summarize, cleanTitle, holdingTax, midFloorTax, REAL_RATIO };
+  const api = { extractGroups, repNumbers, extractPyeongGroups, extractPyeongTypes, pyeongNumbers, money, extractTax, PYS, findComplexId, parsePrice, fmt, extract, extractDeals, median, snapshot, hasMore, bandOf, summarize, cleanTitle, holdingTax, midFloorTax, REAL_RATIO };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Naver = api;
 })(this);

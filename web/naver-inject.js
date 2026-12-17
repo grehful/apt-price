@@ -32,9 +32,9 @@
       return 0;
     };
     var bandOf = function (ex, sup) {
-      if (ex > 0) return ex >= 55 && ex < 66 ? 25 : ex >= 66 && ex < 80 ? 30 : ex >= 80 && ex <= 90 ? 33 : 0;
+      if (ex > 0) return ex >= 55 && ex < 66 ? 25 : ex >= 66 && ex < 80 ? 30 : ex >= 80 && ex <= 90 ? 33 : ex >= 105 && ex <= 125 ? 40 : 0;
       var p = sup / 3.3058;
-      return p >= 22.5 && p < 27.5 ? 25 : p >= 27.5 && p < 31.5 ? 30 : p >= 31.5 && p < 36 ? 33 : 0;
+      return p >= 22.5 && p < 27.5 ? 25 : p >= 27.5 && p < 31.5 ? 30 : p >= 31.5 && p < 36 ? 33 : p >= 38 && p < 43.5 ? 40 : 0;
     };
     var findArt = function (v, d) {
       if (!v || typeof v !== 'object' || Array.isArray(v) || d > 3) return null;
