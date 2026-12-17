@@ -266,6 +266,42 @@
     return [...out.values()];
   }
 
+  // 네이버 'pyeongGroups'(유사평형 묶음) 응답에서 평형 번호 찾기. 이름을 몰라도 되게 넓게 본다.
+  function extractPyeongGroups(json) {
+    const out = new Map();
+    const isNo = k => /(pyeong.*(no|num|number|seq)s?$)|^(no|num|number|numbers|seq|typeNo|typeNumber|typeNumbers|pyeongTypes?)$/i.test(k);
+    const isEx = k => /exclusive|spc2|area2|전용/i.test(k);
+    const isSup = k => /supply|spc1|area1|공급/i.test(k);
+    const areaIn = (o, test) => {
+      for (const k in o) {
+        const v = o[k];
+        if (v != null && typeof v === 'object' && !Array.isArray(v)) {
+          for (const k2 in v) if (test(k2) && typeof v[k2] !== 'object') { const n = num(v[k2]); if (n > 10 && n < 500) return n; }
+        } else if (test(k) && v != null) { const n = num(v); if (n > 10 && n < 500) return n; }
+      }
+      return NaN;
+    };
+    const add = (no, ex, sup) => {
+      no = parseInt(no, 10);
+      if (!(no > 0 && no < 500) || out.has(no) || (!isFinite(ex) && !isFinite(sup))) return;
+      out.set(no, { no, ex: isFinite(ex) ? ex : null, sup: isFinite(sup) ? sup : null });
+    };
+    (function walk(v, ctx, d) {
+      if (d > 9 || !v || typeof v !== 'object') return;
+      if (Array.isArray(v)) { for (const x of v) walk(x, ctx, d + 1); return; }
+      const ex = areaIn(v, isEx), sup = areaIn(v, isSup);
+      const c = { ex: isFinite(ex) ? ex : ctx.ex, sup: isFinite(sup) ? sup : ctx.sup };
+      for (const k in v) {
+        if (!isNo(k)) continue;
+        const val = v[k];
+        if (Array.isArray(val)) { for (const x of val) if (typeof x !== 'object') add(x, c.ex, c.sup); }
+        else if (typeof val !== 'object') add(val, c.ex, c.sup);
+      }
+      for (const k in v) if (v[k] && typeof v[k] === 'object') walk(v[k], c, d + 1);
+    })(json, { ex: NaN, sup: NaN }, 0);
+    return [...out.values()];
+  }
+
   // 고른 평형에 해당하는 평형 번호들
   function pyeongNumbers(types, pys) {
     return (types || []).filter(t => pys.includes(bandOf({ ex: t.ex, sup: t.sup }))).map(t => t.no).sort((a, b) => a - b);
@@ -322,7 +358,7 @@
     return String(t || '').split(/\s[:|\-–]\s/)[0].replace(/\s*-?\s*네이버.*$/, '').trim();
   }
 
-  const api = { extractPyeongTypes, pyeongNumbers, money, extractTax, PYS, findComplexId, parsePrice, fmt, extract, extractDeals, median, snapshot, hasMore, bandOf, summarize, cleanTitle, holdingTax, midFloorTax, REAL_RATIO };
+  const api = { extractPyeongGroups, extractPyeongTypes, pyeongNumbers, money, extractTax, PYS, findComplexId, parsePrice, fmt, extract, extractDeals, median, snapshot, hasMore, bandOf, summarize, cleanTitle, holdingTax, midFloorTax, REAL_RATIO };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Naver = api;
 })(this);

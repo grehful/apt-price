@@ -160,7 +160,15 @@
     let j; try { j = JSON.parse(body); } catch (e) { return; }
     cid = cid || Naver.findComplexId(url, '');
     if (!cid) return;
-    const types = Naver.extractPyeongTypes(j);
+    let types = Naver.extractPyeongTypes(j);
+    if (/pyeong/i.test(url)) {
+      types = types.concat(Naver.extractPyeongGroups(j));
+      diagFor(cid).groupsRaw = body.slice(0, 1500); // 문제 해결용 원본 일부
+    }
+    if (/article\/list/i.test(url) && !diagFor(cid).itemRaw) {
+      const first = (j.result && j.result.list || j.list || [])[0];
+      if (first) diagFor(cid).itemRaw = JSON.stringify(first).slice(0, 900);
+    }
     logApi(cid, url, j, types.length, Naver.extract(j).length);
     if (types.length) onTypes(cid, types); // 평형 번호를 처음 알게 되면 고른 평형 주소로 다시 연다
     const deals = Naver.extractDeals(j, url);
@@ -335,6 +343,8 @@
       lines.push(`평형 링크: ${d.page.links.map(l => l.t + ' → ' + l.h).join(' | ') || '없음'}`);
     } else lines.push('화면 정보: 이번 실행에서 네이버에서 보기를 아직 안 열었어요');
     if (d && d.apis.length) lines.push('받은 데이터:', ...d.apis);
+    if (d && d.groupsRaw) lines.push('평형 그룹 원본:', d.groupsRaw);
+    if (d && d.itemRaw) lines.push('매물 1개 원본:', d.itemRaw);
     return `<details class="diag"><summary>네이버 연결 정보 (문제 해결용)</summary><pre>${esc(lines.join('\n'))}</pre></details>`;
   }
 

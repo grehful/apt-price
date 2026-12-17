@@ -151,3 +151,20 @@ test('평형 번호', () => {
   assert.deepEqual(N.pyeongNumbers(t, [25, 33]), [1, 2, 3]);
   assert.deepEqual(N.pyeongNumbers(t, [30]), []);
 });
+
+test('유사평형 묶음(pyeongGroups)에서 평형 번호', () => {
+  // 여러 가지 있을 법한 모양
+  const a = N.extractPyeongGroups([
+    { groupName: '84㎡', exclusiveSpace: '84.99', pyeongTypeNumbers: [2, 3, 4] },
+    { groupName: '59㎡', exclusiveSpace: 59.9, pyeongTypeNumbers: [1] },
+  ]);
+  assert.deepEqual(N.pyeongNumbers(a, [33]), [2, 3, 4]);
+  const b = N.extractPyeongGroups([
+    { name: '109㎡', pyeongs: [{ number: 5, name: '109A', space: { supply: 109.5, exclusive: 84.99 } }, { number: 6, name: '110H', space: { supply: 110.2, exclusive: 84.99 } }] },
+    { name: '79㎡', pyeongs: [{ number: 1, space: { supply: 79.2, exclusive: 59.96 } }] },
+  ]);
+  assert.deepEqual(N.pyeongNumbers(b, [33]), [5, 6]);
+  assert.deepEqual(N.pyeongNumbers(b, [25]), [1]);
+  const c = N.extractPyeongGroups({ isSuccess: true, result: [{ pyeongNo: 7, exclusiveArea: 76.5 }] });
+  assert.deepEqual(N.pyeongNumbers(c, [30]), [7]);
+});
