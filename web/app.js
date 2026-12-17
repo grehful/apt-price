@@ -194,6 +194,7 @@
     applyTax(cid, Naver.extractTax(j));
     const arts = Naver.extract(j);
     if (!arts.length) return;
+    lastCap[cid] = Date.now();
     const m = session[cid] || (session[cid] = new Map());
     for (const a of arts) m.set(a.key, a);
     const it = items.find(x => x.id === cid);
@@ -209,6 +210,45 @@
     const m = session[id];
     addComplex(id, name, formPys.slice(), m && m.size ? [...m.values()] : null);
   };
+
+  // ---- 전체 업데이트: 단지마다 네이버 화면을 열어 매물을 받고 다음 단지로 ----
+  const lastCap = {}; // {id: 마지막으로 매물 목록을 받은 시각}
+  let rpa = null;
+  // 거래유형을 정하지 않고 열어서 매매·전세 매물을 함께 받는다 (전세 호가도 채우려고)
+  const plainNaverUrl = it => `https://fin.land.naver.com/complexes/${it.id}?tab=article`;
+  window.__naverClosed = () => { if (rpa) rpa.stop = true; };
+
+  async function runUpdate(list) {
+    if (rpa || !list.length) return;
+    if (!window.Land) { showMsg('휴대폰 앱에서만 할 수 있어요.'); return; }
+    rpa = { stop: false };
+    let done = 0;
+    render();
+    for (let i = 0; i < list.length && !rpa.stop; i++) {
+      const it = list[i];
+      const msg = list.length > 1 ? `업데이트 중 ${i + 1}/${list.length} · ${it.name}` : `${it.name} 업데이트 중`;
+      if (window.Land.status) window.Land.status(msg);
+      const before = lastCap[it.id] || 0;
+      // 평형도 고르지 않고 연다 (앱이 평형별로 나눠 계산)
+      openNaver(plainNaverUrl(it), it.id, []);
+      naverOpen = { id: it.id, withPy: true };
+      const t0 = Date.now();
+      while (!rpa.stop && Date.now() - t0 < 15000) {
+        await sleep(250);
+        const lc = lastCap[it.id] || 0;
+        if (lc > before && Date.now() - lc > 1200) break; // 매물을 받고 1.2초 동안 더 안 오면 다음으로
+      }
+      if ((lastCap[it.id] || 0) > before) done++;
+    }
+    const stopped = rpa.stop;
+    rpa = null;
+    if (window.Land.status) window.Land.status('');
+    if (!stopped && window.Land.closeNaver) window.Land.closeNaver();
+    showMsg(stopped ? `업데이트를 멈췄어요. ${done}개 단지는 최신 가격으로 바뀌었어요.`
+      : done === list.length ? (list.length > 1 ? `${done}개 단지 모두 최신 가격으로 바꿨어요.` : '')
+      : `${list.length}개 중 ${done}개만 바꿨어요. 나머지는 네이버에서 매물을 받지 못했어요.`);
+    render();
+  }
 
   function showMsg(t) { const m = $('#msg'); m.textContent = t || ''; m.hidden = !t; }
   function when(t) { if (!t) return ''; const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; }
@@ -288,6 +328,9 @@
   // ---- 첫 화면: 단지마다 한 줄 ----
   function render() {
     $('#cnt').textContent = items.length ? `${items.length}개 단지` : '';
+    $('#rpa').hidden = !items.length;
+    $('#rpa').disabled = !!rpa;
+    $('#rpa').textContent = rpa ? '업데이트 중…' : '전체 업데이트';
     const L = $('#list');
     if (!items.length) {
       L.innerHTML = '<div class="empty">아직 단지가 없어요.<br>단지명과 평형을 고르고 추가해 보세요.</div>';
@@ -340,7 +383,7 @@
       <div class="top"><div><small>단지번호 ${esc(it.id)} · 평형을 눌러 바꿀 수 있어요</small></div><button class="x" data-a="del" aria-label="삭제">×</button></div>
       <div class="chips">${chips(it.pys, 'data-cp')}</div>
       ${body}
-      <div class="acts"><button class="go" data-a="go" ${b ? 'disabled' : ''}>${it.arts ? '새로고침' : '시세 불러오기'}</button><button class="nv" data-a="nv">네이버에서 보기</button><button class="gr" data-a="gr">그래프로 보기</button></div>
+      <div class="acts"><button class="go" data-a="go" ${rpa ? 'disabled' : ''}>새로고침</button><button class="nv" data-a="nv">네이버에서 보기</button><button class="gr" data-a="gr">그래프로 보기</button></div>
     </article>${diagBlock(it)}`;
   }
 
@@ -423,6 +466,7 @@
     const tr = e.target.closest('tr[data-id]'); if (tr) openDetail(tr.dataset.id);
   });
   $('#dClose').addEventListener('click', closeDetail);
+  $('#rpa').addEventListener('click', () => runUpdate(items.slice()));
   $('#dBody').addEventListener('click', e => {
     const it = items.find(x => x.id === detailId); if (!it) return;
     const c = e.target.closest('[data-cp]');
@@ -433,7 +477,7 @@
       save(); render(); return;
     }
     const b = e.target.closest('[data-a]'); if (!b) return;
-    if (b.dataset.a === 'go') refresh(it);
+    if (b.dataset.a === 'go') runUpdate([it]);
     if (b.dataset.a === 'nv') openItemNaver(it);
     if (b.dataset.a === 'gr') openGraph(it);
     if (b.dataset.a === 'del') {

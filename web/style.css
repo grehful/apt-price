@@ -91,3 +91,4 @@ table.sum .chev{color:var(--mute);font-size:22px;padding-left:0;text-align:right
 .diag{margin-top:14px;font-size:13px;color:var(--mute)}
 .diag summary{min-height:44px;display:flex;align-items:center;cursor:pointer}
 .diag pre{white-space:pre-wrap;word-break:break-all;font-size:11px;line-height:1.45;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px;margin:0;user-select:text}
+.rpa{background:var(--acc);color:#fff;border:0;font-weight:700}

@@ -57,6 +57,7 @@ public class MainActivity extends Activity {
     private TextView addBtn;
     private TextView titleView;
     private volatile String currentId;
+    private String statusText = "";
     private volatile int[] wantPys = new int[0];
     private volatile boolean filterOn = true;
     private String pysJs = "[]";
@@ -548,7 +549,8 @@ public class MainActivity extends Activity {
         addBtn.setEnabled(ok);
         addBtn.setAlpha(ok ? 1f : 0.4f);
         String t = naver.getTitle();
-        if (t != null && !t.isEmpty()) titleView.setText(t);
+        if (statusText != null && !statusText.isEmpty()) titleView.setText(statusText);
+        else if (t != null && !t.isEmpty()) titleView.setText(t);
     }
 
     private void addCurrent() {
@@ -591,6 +593,7 @@ public class MainActivity extends Activity {
         overlay.setVisibility(View.GONE);
         naver.loadUrl("about:blank");
         naver.clearHistory();
+        callJs("window.__naverClosed&&window.__naverClosed()");
     }
 
     @Override
@@ -695,6 +698,21 @@ public class MainActivity extends Activity {
         public void openNaver(final String url, final String cid, final String pys) {
             runOnUiThread(new Runnable() {
                 @Override public void run() { showOverlay(url, cid, pys); }
+            });
+        }
+
+        @JavascriptInterface
+        public void closeNaver() {
+            runOnUiThread(new Runnable() {
+                @Override public void run() { if (overlay.getVisibility() == View.VISIBLE) hideOverlay(); }
+            });
+        }
+
+        /** 전체 업데이트 중 진행 상황을 네이버 화면 위쪽 막대에 표시 */
+        @JavascriptInterface
+        public void status(final String msg) {
+            runOnUiThread(new Runnable() {
+                @Override public void run() { statusText = msg; if (msg != null && !msg.isEmpty()) titleView.setText(msg); }
             });
         }
     }
