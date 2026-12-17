@@ -184,6 +184,14 @@
       if (first) diagFor(cid).itemRaw = JSON.stringify(first).slice(0, 900);
     }
     logApi(cid, url, j, types.length, Naver.extract(j).length);
+    // 시세·실거래처럼 아직 모르는 데이터는 원본 앞부분을 남겨 둔다 (문제 해결용)
+    if (!/article\/list|pyeongGroups|nam\/gfp|auth\/mount|community|gfp/i.test(url)) {
+      const d = diagFor(cid);
+      let path = url; try { const u = new URL(url); path = u.pathname + (u.search ? u.search.slice(0, 80) : ''); } catch (e) {}
+      d.raw = (d.raw || []).filter(r => r.p !== path);
+      d.raw.unshift({ p: path, b: body.slice(0, 1200), deals: Naver.extractDeals(j, url).length });
+      d.raw = d.raw.slice(0, 6);
+    }
     if (types.length) onTypes(cid, types); // 평형 번호를 처음 알게 되면 고른 평형 주소로 다시 연다
     const deals = Naver.extractDeals(j, url);
     if (deals.length) {
@@ -406,6 +414,11 @@
     if (d && d.apis.length) lines.push('받은 데이터:', ...d.apis);
     if (d && d.groupsRaw) lines.push('평형 그룹 원본:', d.groupsRaw);
     if (d && d.itemRaw) lines.push('매물 1개 원본:', d.itemRaw);
+    if (d && d.raw && d.raw.length) {
+      lines.push('기타 데이터 원본:');
+      for (const r of d.raw) lines.push(`▶ ${r.p} (실거래 ${r.deals}건 읽음)`, r.b);
+    }
+    lines.push(`저장된 실거래: ${(it.deals || []).length}건`);
     return `<details class="diag"><summary>네이버 연결 정보 (문제 해결용)</summary><pre>${esc(lines.join('\n'))}</pre></details>`;
   }
 
@@ -514,7 +527,7 @@
 
     const now = Date.now(), from = now - 91 * DAY;
     const key = gTrade === '매매' ? 's' : 'j';
-    const ask = (it.hist || []).filter(h => h.py === gPy && h[key] != null).map(h => ({ t: Date.parse(h.d + 'T12:00:00'), v: h[key] })).filter(p => p.t >= from).sort((a, b) => a.t - b.t);
+    const ask = (it.hist || []).filter(h => h.py === gPy && h[key] != null).map(h => ({ t: Math.min(Date.parse(h.d + 'T12:00:00'), now), v: h[key] })).filter(p => p.t >= from).sort((a, b) => a.t - b.t);
     const deals = dealsFor(it, gPy, gTrade).filter(x => x.t >= from).sort((a, b) => a.t - b.t);
 
     const svg = $('#gSvg');
