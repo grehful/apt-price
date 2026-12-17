@@ -636,7 +636,74 @@
       jeon: { n: jeon.length, lo: lo(jeon), hi: hi(jeon), med: mj },
       ratio: ms && mj ? Math.round(mj / ms * 100) : null,
       gongsi: tr ? tr.gongsi : null, tax: tr ? tr.total : null, at: it.at,
+      deal: (() => {
+        const from = Date.now() - RANGES[cRange].days * DAY;
+        const ds = dealsFor(it, py, '매매').filter(x => x.t >= from).sort((a, b) => b.t - a.t);
+        const p = ds.map(x => x.price);
+        return { n: p.length, lo: lo(p), hi: hi(p), last: ds[0] || null };
+      })(),
     };
+  }
+
+  const lastDeal = d => {
+    if (!d) return '-';
+    const t = new Date(d.t);
+    return `${esc(Naver.fmt(d.price))}<i>${t.getUTCFullYear() % 100}.${t.getUTCMonth() + 1}.${t.getUTCDate()}${d.floor ? ' · ' + esc(d.floor) + '층' : ''}</i>`;
+  };
+
+  // 가격 범위 그림: 줄마다 최저~최고 막대, 점(하나하나), 중간값 세로선
+  function drawDist(A, B) {
+    const tr = cTrade;
+    const from = Date.now() - RANGES[cRange].days * DAY;
+    const pricesOf = it => it ? (it.arts || []).filter(a => a.trade === tr && Naver.bandOf(a) === cPy).map(a => a.price) : [];
+    const dealsOf = it => it ? dealsFor(it, cPy, tr).filter(x => x.t >= from).map(x => x.price) : [];
+    const rows = [
+      { name: A ? A.name : '', what: `${tr} 매물`, v: pricesOf(A), c: 'a' },
+      { name: B ? B.name : '', what: `${tr} 매물`, v: pricesOf(B), c: 'b' },
+      { name: A ? A.name : '', what: `${tr} 실거래`, v: dealsOf(A), c: 'a' },
+      { name: B ? B.name : '', what: `${tr} 실거래`, v: dealsOf(B), c: 'b' },
+    ].filter((r, i) => i < 2 || r.v.length);
+    $('#cDistLabel').textContent = `${cPy}평형 ${tr} 가격 범위`;
+    const svg = $('#cDist');
+    while (svg.firstChild) svg.removeChild(svg.firstChild);
+    const W = svg.clientWidth || 340, RH = 46, T = 6, H = T + rows.length * RH + 24, L = 12, Rr = 14;
+    svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.style.height = H + 'px';
+    const el = (n, a, txt) => { const e = document.createElementNS(NS, n); for (const k in a) e.setAttribute(k, a[k]); if (txt != null) e.textContent = txt; svg.appendChild(e); return e; };
+    const all = [].concat(...rows.map(r => r.v));
+    if (!all.length) { el('text', { x: W / 2, y: H / 2, 'text-anchor': 'middle', class: 'sub' }, '이 평형의 매물이 없어요'); return; }
+    let lo = Math.min(...all), hi = Math.max(...all);
+    const pad = Math.max((hi - lo) * 0.08, 500); lo = Math.max(0, lo - pad); hi += pad;
+    const step = [1000, 2000, 2500, 5000, 10000, 20000, 50000].find(st => (hi - lo) / st <= 5) || 100000;
+    lo = Math.floor(lo / step) * step; hi = Math.ceil(hi / step) * step;
+    const x = v => L + (v - lo) / (hi - lo) * (W - L - Rr);
+    for (let v = lo; v <= hi + 1; v += step) {
+      el('line', { x1: x(v), x2: x(v), y1: T, y2: H - 20, class: 'grid' });
+      el('text', { x: x(v), y: H - 6, 'text-anchor': 'middle', class: 'ax' }, Naver.fmt(v));
+    }
+    rows.forEach((r, i) => {
+      const y0 = T + i * RH, yb = y0 + 30;
+      const rtxt = r.v.length ? `${Naver.fmt(Math.min(...r.v))}~${Naver.fmt(Math.max(...r.v))} · ${r.v.length}건` : '없음';
+      el('text', { x: L, y: y0 + 13, class: 'lbl' }, `${r.name} ${r.what}`);
+      el('text', { x: W - Rr, y: y0 + 13, 'text-anchor': 'end', class: 'sub' }, rtxt);
+      if (!r.v.length) return;
+      el('line', { x1: x(Math.min(...r.v)), x2: x(Math.max(...r.v)) + 0.01, y1: yb, y2: yb, class: 'b' + r.c });
+      for (const v of r.v) el('circle', { cx: x(v), cy: yb, r: 3, class: 'p' + r.c, 'fill-opacity': 0.55 });
+      const md = Naver.median(r.v);
+      el('line', { x1: x(md), x2: x(md), y1: yb - 9, y2: yb + 9, class: 'm' + r.c });
+    });
+  }
+
+  // 매물 목록 비교: 단지별 싼 순서
+  function listCmp(A, B) {
+    const col = (it, c) => {
+      if (!it) return '<div></div>';
+      const g = (it.arts || []).filter(a => a.trade === cTrade && Naver.bandOf(a) === cPy).sort((a, b) => a.price - b.price);
+      const lvT = { low: '저층', mid: '중층', high: '고층' };
+      return `<div><h3><span class="dot d${c}"></span>${esc(it.name)} <small>${g.length}건</small></h3>${g.slice(0, 12).map(a =>
+        `<div class="it"><b>${esc(Naver.fmt(a.price))}</b><i>${[a.dong ? esc(a.dong) + '동' : '', a.fl ? esc(a.fl) + '층' : (a.lv ? lvT[a.lv] : ''), a.ex ? '전용 ' + Math.round(a.ex) + '㎡' : ''].filter(Boolean).join(' · ')}</i></div>`).join('') || '<div class="st">매물 없음</div>'}
+        ${g.length > 12 ? `<div class="st">외 ${g.length - 12}건</div>` : ''}</div>`;
+    };
+    $('#cList').innerHTML = `<p class="glabel">${cPy}평형 ${cTrade} 매물 (싼 순)</p><div class="clist">${col(A, 'a')}${col(B, 'b')}</div>`;
   }
 
   function renderCmp() {
@@ -662,13 +729,17 @@
       ${row('전세 호가', `${rng(sa.jeon)}<i>${sa.jeon.n}건</i>`, `${rng(sb.jeon)}<i>${sb.jeon.n}건</i>`)}
       ${row('전세 중간값', f(sa.jeon.med), f(sb.jeon.med))}
       ${row('전세가율', sa.ratio ? sa.ratio + '%' : '-', sb.ratio ? sb.ratio + '%' : '-')}
+      ${row(`매매 실거래<br>(${RANGES[cRange].label})`, sa.deal.n ? `${rng(sa.deal)}<i>${sa.deal.n}건</i>` : '-', sb.deal.n ? `${rng(sb.deal)}<i>${sb.deal.n}건</i>` : '-')}
+      ${row('최근 실거래', lastDeal(sa.deal.last), lastDeal(sb.deal.last))}
       ${row('공시가격', f(sa.gongsi), f(sb.gongsi))}
       ${row('보유세(연)', f(sa.tax), f(sb.tax))}
       ${row('기준', esc(sa.at ? when(sa.at).split(' ')[0] : '-'), esc(sb.at ? when(sb.at).split(' ')[0] : '-'))}
     </tbody></table>${diff}`;
     $('#cTrades').innerHTML = ['매매', '전세'].map(t => `<button type="button" class="chip${t === cTrade ? ' on' : ''}" data-ct="${t}">${t}</button>`).join('');
     $('#cRanges').innerHTML = Object.keys(RANGES).map(k => `<button type="button" class="chip${k === cRange ? ' on' : ''}" data-cr="${k}">${RANGES[k].label}</button>`).join('');
+    drawDist(A, B);
     drawCmp(A, B);
+    listCmp(A, B);
   }
 
   function drawCmp(A, B) {

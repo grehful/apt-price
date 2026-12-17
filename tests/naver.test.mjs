@@ -197,3 +197,10 @@ test('평형 번호 이어 붙이기와 전세 보존', () => {
   const m = N.mergeArts(old, [{ key: 'c', trade: '매매', price: 3 }]);
   assert.deepEqual(m.map(x => x.key), ['c', 'b']);
 });
+
+test('새 네이버 매물의 층·동', () => {
+  const a = N.extract({ result: { list: [{ representativeArticleInfo: { articleNumber: '1', dongName: '246', tradeType: 'A1', priceInfo: { dealPrice: 3300000000 },
+    spaceInfo: { supplySpace: 109.2, exclusiveSpace: 84.99 }, articleDetail: { direction: 'ES', floorInfo: '12/33' } } }] } });
+  assert.equal(a.length, 1);
+  assert.deepEqual([a[0].lv, a[0].fl, a[0].dong, a[0].price], ['mid', '12/33', '246', 330000]);
+});
