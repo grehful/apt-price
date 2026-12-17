@@ -128,3 +128,7 @@ table.cmpt td i{display:block;font-style:normal;color:var(--mute);font-size:12px
 .clist .it{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:7px 9px;margin-bottom:6px}
 .clist .it b{display:block;font-size:15px}
 .clist .it i{display:block;font-style:normal;color:var(--mute);font-size:12px}
+#gSvg .reg{fill:var(--acc);fill-opacity:.35}
+#gSvg .regl{fill:none;stroke:var(--acc);stroke-width:1.8;stroke-dasharray:5 4;stroke-opacity:.8}
+.lg-reg{background:var(--acc);opacity:.4}
+.legend{flex-wrap:wrap}

@@ -44,7 +44,7 @@
 
   // 매물 하나로 보이는 객체 → {key, trade, price(만원), ex(전용㎡), sup(공급㎡)}
   function toArticle(o) {
-    const f = Object.assign({}, o, o.priceInfo || {}, o.spaceInfo || {}, o.areaInfo || {}, o.articleDetail || {});
+    const f = Object.assign({}, o, o.priceInfo || {}, o.spaceInfo || {}, o.areaInfo || {}, o.articleDetail || {}, o.verificationInfo || {});
     const trade = TRADE[pick(f, ['tradTpNm', 'tradeTypeName', 'tradeTypeNm', 'tradTpCd', 'tradeTypeCode', 'tradeType'])];
     if (!trade) return null;
     const price = parsePrice(trade === '매매'
@@ -58,7 +58,10 @@
     const key = id != null ? String(id) : [trade, price, ex, sup, pick(f, ['flrInfo', 'floorInfo']) || ''].join('|');
     const flt = typeof f.floorInfo === 'string' ? f.floorInfo : (pick(f, ['flrInfo']) || '');
     const dong = pick(f, ['dongName', 'bildNm', 'buildingName']) || '';
-    return { key, trade, price, ex: isFinite(ex) ? ex : null, sup: isFinite(sup) ? sup : null, lv: fl, fl: String(flt), dong: String(dong) };
+    // 등록일(노출 시작일·확인일) → ms
+    const rs = String(pick(f, ['exposureStartDate', 'articleConfirmDate', 'cfmYmd', 'confirmYmd', 'atclCfmYmd']) || '').replace(/\D/g, '');
+    const rt = rs.length >= 8 ? Date.UTC(+rs.slice(0, 4), +rs.slice(4, 6) - 1, +rs.slice(6, 8)) : null;
+    return { key, trade, price, ex: isFinite(ex) ? ex : null, sup: isFinite(sup) ? sup : null, lv: fl, fl: String(flt), dong: String(dong), rt };
   }
 
   // 층 정보 → 'low' | 'mid' | 'high' | null.  "12/25", "중/25", {targetFloor, totalFloor}

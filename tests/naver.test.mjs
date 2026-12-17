@@ -200,7 +200,8 @@ test('평형 번호 이어 붙이기와 전세 보존', () => {
 
 test('새 네이버 매물의 층·동', () => {
   const a = N.extract({ result: { list: [{ representativeArticleInfo: { articleNumber: '1', dongName: '246', tradeType: 'A1', priceInfo: { dealPrice: 3300000000 },
-    spaceInfo: { supplySpace: 109.2, exclusiveSpace: 84.99 }, articleDetail: { direction: 'ES', floorInfo: '12/33' } } }] } });
+    spaceInfo: { supplySpace: 109.2, exclusiveSpace: 84.99 }, articleDetail: { direction: 'ES', floorInfo: '12/33' }, verificationInfo: { exposureStartDate: '2026-12-16' } } }] } });
   assert.equal(a.length, 1);
   assert.deepEqual([a[0].lv, a[0].fl, a[0].dong, a[0].price], ['mid', '12/33', '246', 330000]);
+  assert.equal(new Date(a[0].rt).toISOString().slice(0, 10), '2026-12-16');
 });
