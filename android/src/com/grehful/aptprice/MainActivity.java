@@ -754,6 +754,19 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public void copy(final String text) {
+            runOnUiThread(new Runnable() {
+                @Override public void run() {
+                    try {
+                        android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                        cm.setPrimaryClip(android.content.ClipData.newPlainText("단지 시세 진단", text == null ? "" : text));
+                        android.widget.Toast.makeText(MainActivity.this, "복사했어요", android.widget.Toast.LENGTH_SHORT).show();
+                    } catch (Exception e) { }
+                }
+            });
+        }
+
+        @JavascriptInterface
         public void closeNaver() {
             runOnUiThread(new Runnable() {
                 @Override public void run() { if (overlay.getVisibility() == View.VISIBLE) hideOverlay(); }

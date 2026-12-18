@@ -3,6 +3,7 @@
   const $ = s => document.querySelector(s);
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const KEY = 'apt-price-v1';
+  const APPVER = '0.20.0';
   const M = 'https://m.land.naver.com';
   const MAX_ARTS = 700;
   let items = load();
@@ -107,6 +108,7 @@
 
   // 시세 탭 화면에서 읽은 실거래 줄
   let curPassPy = null; // 지금 업데이트 중인 평형 (줄에 면적이 없으면 이 평형으로 본다)
+  const dealDiag = {};
   window.__dealsDom = (cid, json) => {
     if (!cid) return;
     let o; try { o = JSON.parse(json); } catch (e) { return; }
@@ -114,7 +116,7 @@
     const py = it ? it.py : curPassPy;
     const exOf = { 25: 59.9, 30: 74.9, 33: 84.9, 40: 114.9 };
     const ar = o.area || null;
-    const d = diagFor(cid);
+    const d = it ? (dealDiag[it.uid] = {}) : diagFor(cid); // 실거래 진단은 항목(평형)마다 따로
     d.area = ar;
     // 시세 화면이 다른 평형을 보여 주고 있으면 그 줄은 이 항목 것이 아니다
     if (ar && ar.band && py && ar.band !== py) { d.dealRows = (o.rows || []).slice(0, 6); d.dealParsed = 0; d.dealTotal = (o.rows || []).length; d.dealFor = `버림(화면이 ${ar.sel || ar.clicked || ''} 평형)`; lastDom[cid] = Date.now(); return; }
@@ -539,15 +541,26 @@
     </article>${diagBlock(it)}`;
   }
 
-  function diagBlock(it) {
-    const d = diagLog[it.id];
-    // (같은 단지 항목끼리는 이 기록을 같이 본다)
+  // 문제 해결용 기록: 중요한 줄을 먼저, 긴 원본 데이터는 맨 뒤에
+  function diagText(it) {
+    const d0 = diagLog[it.id], d = Object.assign({}, d0 || { apis: [] }, dealDiag[it.uid] || { area: null, dealRows: null });
     const lines = [
-      `평형 번호: ${(it.ptypes || []).map(t => t.no + '=' + (t.ex ? '전용' + Math.round(t.ex) : t.sup ? '공급' + Math.round(t.sup) : '?')).join(', ') || '아직 모름'}`,
-      `유사면적 그룹: ${(it.pgroups || []).map(g => g.name + '=' + g.rep).join(', ') || '아직 모름'}`,
-      `고른 그룹 평형 번호: ${Naver.groupTypeNumbers(it.pgroups, it.pys).join('-') || '없음'}`,
-      `여는 주소: ${naverUrl(it)}`,
+      `[단지 시세 ${APPVER} 진단] ${it.name} ${it.py}평형 (단지번호 ${it.id}) · ${when(Date.now())}`,
+      `저장된 실거래: ${(it.deals || []).length}건 · 매물: ${(it.arts || []).length}건`,
     ];
+    if (it.upd) lines.push(`마지막 업데이트(${when(it.upd.at)}): ${Object.keys(it.upd).filter(k => k !== 'at').map(k => `${k} ${it.upd[k]}건`).join(', ')}`);
+    if (d && d.area) lines.push(`시세 화면 면적 단추: ${(d.area.labels || []).join(', ') || '없음'}${d.area.clicked ? ' · 누름 ' + d.area.clicked : ''}${d.area.sel ? ' · 선택됨 ' + d.area.sel : ''}${d.area.note ? ' · ' + d.area.note : ''}`);
+    if (d && d.dealRows) lines.push(`시세 탭에서 읽은 줄 ${d.dealTotal || d.dealRows.length}개 중 ${d.dealParsed}건 인식 → ${d.dealFor || ''}:`, ...d.dealRows);
+    else lines.push('시세 탭에서 읽은 줄: 없음');
+    lines.push(
+      `평형 번호: ${(it.ptypes || []).map(t => t.no + '=' + (t.sup ? '공급' + (t.sup / 3.3058).toFixed(1) + '평' : '') + (t.ex ? '/전용' + Math.round(t.ex) : '')).join(', ') || '아직 모름'}`,
+      `유사면적 그룹: ${(it.pgroups || []).map(g => g.name + '=' + g.rep + '[' + g.types.map(t => t.no + ':' + (t.sup ? (t.sup / 3.3058).toFixed(1) + '평' : '?') + '/' + (t.ex ? Math.round(t.ex) + '㎡' : '?')).join(' ') + ']').join(', ') || '아직 모름'}`,
+      `고른 그룹 평형 번호: ${Naver.groupTypeNumbers(it.pgroups, [it.py]).join('-') || '없음'}`,
+      `여는 주소: ${naverUrl(it)}`,
+    );
+    const bands = {};
+    for (const a of it.arts || []) { const k = a.sup ? (a.sup / 3.3058).toFixed(0) + '평' : (a.ex ? '전용' + Math.round(a.ex) : '?'); bands[k] = (bands[k] || 0) + 1; }
+    lines.push(`저장된 매물 면적별: ${Object.keys(bands).map(k => k + ' ' + bands[k] + '건').join(', ') || '없음'}`);
     if (d && d.page) {
       lines.push(`화면 주소: ${d.page.url}`);
       lines.push(`면적 글자: ${d.page.chips.join(' | ') || '없음'}`);
@@ -561,12 +574,20 @@
       lines.push('기타 데이터 원본:');
       for (const r of d.raw) lines.push(`▶ ${r.p} (실거래 ${r.deals}건 읽음)`, r.b);
     }
-    lines.push(`저장된 실거래: ${(it.deals || []).length}건`);
-    if (d && d.area) lines.push(`시세 화면 면적 단추: ${(d.area.labels || []).join(', ') || '없음'}${d.area.clicked ? ' · 누름 ' + d.area.clicked : ''}${d.area.sel ? ' · 선택됨 ' + d.area.sel : ''}${d.area.note ? ' · ' + d.area.note : ''}`);
-    if (d && d.dealRows) lines.push(`시세 탭에서 읽은 줄 ${d.dealTotal || d.dealRows.length}개 중 ${d.dealParsed}건 인식 → ${d.dealFor || ''}:`, ...d.dealRows);
-    else lines.push('시세 탭에서 읽은 줄: 없음');
-    if (it.upd) lines.push(`마지막 업데이트(${when(it.upd.at)}): ${Object.keys(it.upd).filter(k => k !== 'at').map(k => `${k} ${it.upd[k]}건`).join(', ')}`);
-    return `<details class="diag"><summary>네이버 연결 정보 (문제 해결용)</summary><pre>${esc(lines.join('\n'))}</pre></details>`;
+    return lines.join('\n');
+  }
+  function diagBlock(it) {
+    return `<details class="diag"><summary>네이버 연결 정보 (문제 해결용)</summary>
+      <button type="button" class="ghost copydiag" data-a="copy">한 번에 복사</button>
+      <pre>${esc(diagText(it))}</pre></details>`;
+  }
+  async function copyText(t) {
+    try { if (window.Land && window.Land.copy) { window.Land.copy(t); return true; } } catch (e) {}
+    try { await navigator.clipboard.writeText(t); return true; } catch (e) {}
+    try {
+      const ta = document.createElement('textarea'); ta.value = t; ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select(); const ok = document.execCommand('copy'); ta.remove(); return ok;
+    } catch (e) { return false; }
   }
 
   // 보유세: 네이버에서 본 값이 있으면 그 값, 없으면 중층 기준 추정
@@ -631,6 +652,10 @@
   $('#dBody').addEventListener('click', e => {
     const it = byUid(detailId); if (!it) return;
     const b = e.target.closest('[data-a]'); if (!b) return;
+    if (b.dataset.a === 'copy') {
+      copyText(diagText(it)).then(ok => { b.textContent = ok ? '복사했어요 ✓' : '복사 실패'; setTimeout(() => { b.textContent = '한 번에 복사'; }, 2000); });
+      return;
+    }
     if (b.dataset.a === 'go') runUpdate([it]);
     if (b.dataset.a === 'nv') openItemNaver(it);
     if (b.dataset.a === 'gr') openGraph(it);
