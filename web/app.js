@@ -240,11 +240,11 @@
     openNaver(url, it.id, ['scroll']); // 화면을 내려 매물을 더 받게
     naverOpen = { id: it.id, withPy: true };
     const t0 = Date.now();
-    while (!rpa.stop && Date.now() - t0 < 30000) {
-      await sleep(250);
+    while (!rpa.stop && Date.now() - t0 < 15000) {
+      await sleep(150);
       const lc = lastCap[it.id] || 0;
-      if (lc > b0 && Date.now() - lc > 2500) break; // 매물이 2.5초 동안 더 안 오면 다음으로
-      if (lc <= b0 && Date.now() - t0 > 12000) break; // 12초 동안 하나도 못 받으면 건너뜀
+      if (lc > b0 && Date.now() - lc > 1200) break; // 매물이 1.2초 동안 더 안 오면 다음으로 (낮은 가격순이라 앞쪽이면 충분)
+      if (lc <= b0 && Date.now() - t0 > 9000) break; // 9초 동안 하나도 못 받으면 건너뜀
     }
     const m = session[it.id];
     return m ? [...m.values()].filter(a => a.trade === label && (!py || Naver.bandOf(a) === py)).length : 0;
@@ -285,10 +285,10 @@
         const dealsBefore = (it.deals || []).length;
         window.Land.clickNaverTab('시세');
         const t1 = Date.now(), any0 = lastAny[it.id] || 0;
-        while (!rpa.stop && Date.now() - t1 < 10000) {
-          await sleep(250);
+        while (!rpa.stop && Date.now() - t1 < 7000) {
+          await sleep(150);
           const la = lastAny[it.id] || 0;
-          if (la > any0 && Date.now() - la > 2000) break; // 시세 데이터가 2초 동안 더 안 오면 다음으로
+          if (la > any0 && Date.now() - la > 1500) break; // 시세 데이터가 1.5초 동안 더 안 오면 다음으로
         }
         it.dealsGot = (it.deals || []).length - dealsBefore;
       }
@@ -302,7 +302,7 @@
       for (const k of zeroKeys(it)) {
         if (rpa.stop) break;
         const m = k.match(/^(?:(\d+)평 )?(매매|전세)$/); if (!m) continue;
-        await sleep(1500);
+        await sleep(800);
         it.upd[k] = await onePass(it, m[2] === '매매' ? 'A1' : 'B1', m[2], `다시 시도 ${i + 1}/${retry.length} · ${it.name}`, m[1] ? +m[1] : null);
       }
     }

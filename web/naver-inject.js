@@ -281,8 +281,8 @@
         if (d.scrollHeight > d.clientHeight + 200 && /(auto|scroll)/.test(getComputedStyle(d).overflowY)) d.scrollTop = d.scrollHeight;
       });
       if (h === lastH) same++; else { same = 0; lastH = h; }
-      if (same >= 6 || n > 60) clearInterval(scroller);
-    }, 500);
+      if (same >= 3 || n > 8) clearInterval(scroller);
+    }, 400);
   }
 
   // ---- 네이버 화면 정보 기록 (평형 항목 글자·주소) ----
