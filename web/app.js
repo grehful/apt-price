@@ -3,7 +3,7 @@
   const $ = s => document.querySelector(s);
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const KEY = 'apt-price-v1';
-  const APPVER = '0.20.0';
+  const APPVER = '0.20.1';
   const M = 'https://m.land.naver.com';
   const MAX_ARTS = 700;
   let items = load();
@@ -116,10 +116,10 @@
     const py = it ? it.py : curPassPy;
     const exOf = { 25: 59.9, 30: 74.9, 33: 84.9, 40: 114.9 };
     const ar = o.area || null;
-    const d = it ? (dealDiag[it.uid] = {}) : diagFor(cid); // 실거래 진단은 항목(평형)마다 따로
+    const d = it ? (dealDiag[it.uid] = it.dd = { at: Date.now() }) : diagFor(cid); // 실거래 진단은 항목(평형)마다 따로, 앱을 다시 열어도 남게 저장
     d.area = ar;
     // 시세 화면이 다른 평형을 보여 주고 있으면 그 줄은 이 항목 것이 아니다
-    if (ar && ar.band && py && ar.band !== py) { d.dealRows = (o.rows || []).slice(0, 6); d.dealParsed = 0; d.dealTotal = (o.rows || []).length; d.dealFor = `버림(화면이 ${ar.sel || ar.clicked || ''} 평형)`; lastDom[cid] = Date.now(); return; }
+    if (ar && ar.band && py && ar.band !== py) { d.dealRows = (o.rows || []).slice(0, 6); d.dealParsed = 0; d.dealTotal = (o.rows || []).length; d.dealFor = `버림(화면이 ${ar.sel || ar.clicked || ''} 평형)`; lastDom[cid] = Date.now(); save(); return; }
     const deals = Naver.parseDealRows(o.rows, { trade: '매매', ex: py ? exOf[py] : null }).map(x => Object.assign(x, { src: 'dom' }));
     d.dealRows = (o.rows || []).slice(0, 6);
     d.dealParsed = deals.length;
@@ -127,7 +127,7 @@
     d.dealFor = it ? `${it.name} ${it.py}평` : '모름';
     lastAny[cid] = Date.now();
     lastDom[cid] = Date.now();
-    if (!deals.length) return;
+    if (!deals.length) { save(); return; }
     if (it) { mergeDeals(it, deals.filter(x => dealFits(x, it.py))); save(); render(); if (graphId === it.uid) drawGraph(); }
     else sessionDeals[cid] = (sessionDeals[cid] || []).concat(deals);
   };
@@ -543,7 +543,7 @@
 
   // 문제 해결용 기록: 중요한 줄을 먼저, 긴 원본 데이터는 맨 뒤에
   function diagText(it) {
-    const d0 = diagLog[it.id], d = Object.assign({}, d0 || { apis: [] }, dealDiag[it.uid] || { area: null, dealRows: null });
+    const d0 = diagLog[it.id], d = Object.assign({}, d0 || { apis: [] }, dealDiag[it.uid] || it.dd || { area: null, dealRows: null });
     const lines = [
       `[단지 시세 ${APPVER} 진단] ${it.name} ${it.py}평형 (단지번호 ${it.id}) · ${when(Date.now())}`,
       `저장된 실거래: ${(it.deals || []).length}건 · 매물: ${(it.arts || []).length}건`,
@@ -552,6 +552,7 @@
     if (d && d.area) lines.push(`시세 화면 면적 단추: ${(d.area.labels || []).join(', ') || '없음'}${d.area.clicked ? ' · 누름 ' + d.area.clicked : ''}${d.area.sel ? ' · 선택됨 ' + d.area.sel : ''}${d.area.note ? ' · ' + d.area.note : ''}`);
     if (d && d.dealRows) lines.push(`시세 탭에서 읽은 줄 ${d.dealTotal || d.dealRows.length}개 중 ${d.dealParsed}건 인식 → ${d.dealFor || ''}:`, ...d.dealRows);
     else lines.push('시세 탭에서 읽은 줄: 없음');
+    if (d.at) lines.push(`(시세 탭 기록 시각 ${when(d.at)})`);
     lines.push(
       `평형 번호: ${(it.ptypes || []).map(t => t.no + '=' + (t.sup ? '공급' + (t.sup / 3.3058).toFixed(1) + '평' : '') + (t.ex ? '/전용' + Math.round(t.ex) : '')).join(', ') || '아직 모름'}`,
       `유사면적 그룹: ${(it.pgroups || []).map(g => g.name + '=' + g.rep + '[' + g.types.map(t => t.no + ':' + (t.sup ? (t.sup / 3.3058).toFixed(1) + '평' : '?') + '/' + (t.ex ? Math.round(t.ex) + '㎡' : '?')).join(' ') + ']').join(', ') || '아직 모름'}`,
@@ -560,6 +561,7 @@
     );
     const bands = {};
     for (const a of it.arts || []) { const k = a.sup ? (a.sup / 3.3058).toFixed(0) + '평' : (a.ex ? '전용' + Math.round(a.ex) : '?'); bands[k] = (bands[k] || 0) + 1; }
+    lines.push(`저장된 실거래: ${(it.deals || []).slice(0, 8).map(x => { const t = new Date(x.t); return `${t.getUTCFullYear() % 100}.${t.getUTCMonth() + 1}.${t.getUTCDate()} ${Naver.fmt(x.price)}${x.floor ? ' ' + x.floor + '층' : ''}${x.pyv ? ' ' + x.pyv + '평' : ''}`; }).join(' / ') || '없음'}`);
     lines.push(`저장된 매물 면적별: ${Object.keys(bands).map(k => k + ' ' + bands[k] + '건').join(', ') || '없음'}`);
     if (d && d.page) {
       lines.push(`화면 주소: ${d.page.url}`);
