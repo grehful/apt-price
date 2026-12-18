@@ -3,7 +3,7 @@
   const $ = s => document.querySelector(s);
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const KEY = 'apt-price-v1';
-  const APPVER = '0.21.0';
+  const APPVER = '0.21.1';
   const M = 'https://m.land.naver.com';
   const MAX_ARTS = 700;
   let items = load();
@@ -263,8 +263,9 @@
     else { ok = !!(scr && scr.band === it.py); why = ok ? '시세 화면 평형 일치' : '평형을 알 수 없어 버림'; }
     let path = url; try { const u = new URL(url); path = u.pathname + u.search; } catch (e) {}
     dd.api = (dd.api || []).filter(r => r.p !== path);
-    dd.api.unshift({ p: path.slice(0, 220), n: deals.length, ok, why, b: body.slice(0, 600) });
-    dd.api = dd.api.slice(0, 4);
+    const yr = deals.filter(x => x.t >= Date.now() - 366 * DAY).length;
+    dd.api.unshift({ p: path.slice(0, 220), n: deals.length + (yr < deals.length ? `(1년 안 ${yr})` : ''), ok, why, b: body.slice(0, 300) });
+    dd.api = dd.api.slice(0, 10);
     lastAny[cid] = Date.now(); lastDom[cid] = Date.now();
     if (ok && deals.length) mergeDeals(it, deals);
     save(); render(); if (graphId === it.uid) drawGraph();
@@ -378,7 +379,8 @@
       if (!rpa.stop && window.Land.clickNaverTab) {
         if (window.Land.status) window.Land.status(`${msg} · ${py ? py + '평 ' : ''}실거래가`);
         curPassPy = py || null;
-        window.Land.clickNaverTab('시세|' + py);
+        const nos = Naver.groupTypeNumbers(it.pgroups, [py]);
+        window.Land.clickNaverTab('시세|' + py + (nos.length ? '|' + nos.join('-') + '|' + it.id : ''));
         // 화면의 실거래 줄이 들어오고(더보기로 늘어날 수 있음) 2.5초 동안 더 안 늘면 다음으로. 최대 14초
         const t1 = Date.now(), dom0 = lastDom[it.id] || 0;
         while (!rpa.stop && Date.now() - t1 < 14000) {

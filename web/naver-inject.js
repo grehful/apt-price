@@ -271,6 +271,22 @@
     // '시세|30' → 시세 탭을 누르고, 그 화면의 면적 선택을 30평형(공급 28~31평)으로 맞춘다
     var parts = String(name).split('|'); name = parts[0];
     var wantBand = parts[1] ? +parts[1] : 0;
+    // '시세|30|4-5-6-7-8|121971' → 그 평형 번호마다 네이버 실거래 목록(1년)을 직접 불러온다 (응답은 위의 fetch 기록으로 앱에 간다)
+    if (parts[2] && parts[3]) {
+      var nos = parts[2].split('-'), cx = parts[3];
+      var pad = function (n) { return (n < 10 ? '0' : '') + n; };
+      var ymd = function (d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };
+      var now = new Date(), from = new Date(now.getFullYear() - 1, now.getMonth(), now.getDate());
+      nos.forEach(function (no, i) {
+        setTimeout(function () {
+          try {
+            fetch('/front-api/v1/complex/pyeong/realPrice/list?complexNumber=' + cx + '&pyeongTypeNumber=' + no +
+              '&startDate=' + ymd(from) + '&endDate=' + ymd(now) + '&tradeType=A1&realEstateType=A01', { credentials: 'include' })
+              .catch(function () {});
+          } catch (e) {}
+        }, 300 * i);
+      });
+    }
     window.__aptArea = null;
     // 글자 조각이 정확히 name 인 것 중 화면 위쪽(탭 막대)에 있는 것을 누른다
     var best = null, bestY = 1e9;
