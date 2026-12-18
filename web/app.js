@@ -113,7 +113,7 @@
     const it = targetOf(cid);
     const py = it ? it.py : curPassPy;
     const exOf = { 25: 59.9, 30: 74.9, 33: 84.9, 40: 114.9 };
-    const deals = Naver.parseDealRows(o.rows, { trade: '매매', ex: py ? exOf[py] : null });
+    const deals = Naver.parseDealRows(o.rows, { trade: '매매', ex: py ? exOf[py] : null }).map(x => Object.assign(x, { src: 'dom' }));
     const d = diagFor(cid);
     d.dealRows = (o.rows || []).slice(0, 6);
     d.dealParsed = deals.length;
@@ -177,6 +177,7 @@
     const out = [];
     for (const it of a) {
       delete it.rows;
+      if (it.deals) it.deals = it.deals.filter(x => x.src === 'dom' || x.floor); // 화면에서 읽은 줄만 남긴다
       if (it.uid && it.py) { it.pys = [it.py]; out.push(it); continue; }
       // 예전 형식(한 단지에 평형 여러 개)은 평형마다 따로 나눈다
       const pys = Array.isArray(it.pys) && it.pys.length ? it.pys : [33];
@@ -250,12 +251,8 @@
       d.raw = d.raw.slice(0, 6);
     }
     if (types.length) onTypes(cid, types); // 평형 번호를 처음 알게 되면 고른 평형 주소로 다시 연다
-    const deals = Naver.extractDeals(j, url);
-    if (deals.length) {
-      const it = targetOf(cid);
-      if (it) { mergeDeals(it, deals.filter(x => Naver.bandOf(x) === it.py || (x.ex == null && x.sup == null))); save(); render(); if (graphId === it.uid) drawGraph(); }
-      else sessionDeals[cid] = (sessionDeals[cid] || []).concat(deals);
-    }
+    // 네이버의 다른 응답(시세 그래프·최고가 등)에도 날짜+가격이 있어서 실거래로 잘못 들어갔다.
+    // 실거래는 '시세' 탭 화면에 보이는 줄(__dealsDom)에서만 받는다.
     applyTax(cid, Naver.extractTax(j));
     const arts = Naver.extract(j);
     if (!arts.length) return;
