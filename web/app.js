@@ -209,7 +209,7 @@
     for (const a of arts) m.set(a.key, a);
     const it = items.find(x => x.id === cid);
     if (it) {
-      it.arts = Naver.mergeArts(it.arts, [...m.values()], !!rpa).slice(0, MAX_ARTS); // 업데이트 중엔 평형 구분 없이 받으니 통째로
+      it.arts = Naver.mergeArts(it.arts, [...m.values()]).slice(0, MAX_ARTS); // 받은 '거래유형+평형'만 바꾼다
       it.at = Date.now(); it.src = '네이버 화면'; it.err = '';
       record(it); save(); render();
     }
@@ -230,6 +230,42 @@
   const plainNaverUrl = (it, trade) => `https://fin.land.naver.com/complexes/${it.id}?tab=article&articleTradeTypes=${trade}&articleSortingType=PRICE_ASC`;
   window.__naverClosed = () => { if (rpa) rpa.stop = true; };
 
+  // 한 번 열어서 그 거래유형 매물을 받는다. 받은 건수를 돌려준다
+  async function onePass(it, code, label, msg, py) {
+    if (window.Land.status) window.Land.status(`${msg} · ${py ? py + '평 ' : ''}${label}`);
+    const b0 = lastCap[it.id] || 0;
+    // 평형을 알면 그 평형만 고른 화면으로 연다 → 그 평형의 최저가 매물이 맨 앞에 온다
+    const nums = py ? Naver.groupTypeNumbers(it.pgroups, [py]) : [];
+    const url = plainNaverUrl(it, code) + (nums.length ? `&articlePyeongTypeNumbers=${nums.join('-')}` : '');
+    openNaver(url, it.id, ['scroll']); // 화면을 내려 매물을 더 받게
+    naverOpen = { id: it.id, withPy: true };
+    const t0 = Date.now();
+    while (!rpa.stop && Date.now() - t0 < 30000) {
+      await sleep(250);
+      const lc = lastCap[it.id] || 0;
+      if (lc > b0 && Date.now() - lc > 2500) break; // 매물이 2.5초 동안 더 안 오면 다음으로
+      if (lc <= b0 && Date.now() - t0 > 12000) break; // 12초 동안 하나도 못 받으면 건너뜀
+    }
+    const m = session[it.id];
+    return m ? [...m.values()].filter(a => a.trade === label && (!py || Naver.bandOf(a) === py)).length : 0;
+  }
+
+  // 단지 하나 업데이트: 평형마다 매매·전세를 따로 받는다
+  async function updateOne(it, msg) {
+    it.upd = { at: Date.now() };
+    // 평형 묶음 번호를 아직 모르면 한 번 열어서 알아낸다
+    if (!(it.pgroups && it.pgroups.length)) {
+      await onePass(it, 'A1', '매매', msg, null);
+    }
+    const sizes = it.pgroups && it.pgroups.length ? it.pys.slice().sort((a, b) => b - a) : [null];
+    for (const py of sizes) {
+      for (const [code, label] of [['A1', '매매'], ['B1', '전세']]) {
+        if (rpa.stop) return;
+        it.upd[(py ? py + '평 ' : '') + label] = await onePass(it, code, label, msg, py);
+      }
+    }
+  }
+
   async function runUpdate(list) {
     if (rpa || !list.length) return;
     if (!window.Land) { showMsg('휴대폰 앱에서만 할 수 있어요.'); return; }
@@ -242,20 +278,7 @@
       if (window.Land.status) window.Land.status(msg);
       const before = lastCap[it.id] || 0;
       // 매매, 전세를 차례로 '낮은 가격순'으로 연다. 평형은 고르지 않는다 (앱이 평형별로 나눠 계산)
-      for (const [code, label] of [['A1', '매매'], ['B1', '전세']]) {
-        if (rpa.stop) break;
-        if (window.Land.status) window.Land.status(`${msg} · ${label}`);
-        const b0 = lastCap[it.id] || 0;
-        openNaver(plainNaverUrl(it, code), it.id, ['scroll']); // 화면을 내려 매물을 더 받게
-        naverOpen = { id: it.id, withPy: true };
-        const t0 = Date.now();
-        while (!rpa.stop && Date.now() - t0 < 30000) {
-          await sleep(250);
-          const lc = lastCap[it.id] || 0;
-          if (lc > b0 && Date.now() - lc > 2500) break; // 매물이 2.5초 동안 더 안 오면 다음으로
-          if (lc <= b0 && Date.now() - t0 > 12000) break; // 12초 동안 하나도 못 받으면 건너뜀
-        }
-      }
+      await updateOne(it, msg);
       // 이어서 '시세' 탭을 눌러 실거래 데이터도 받는다
       if (!rpa.stop && window.Land.clickNaverTab) {
         if (window.Land.status) window.Land.status(msg + ' · 실거래가');
@@ -271,8 +294,21 @@
       }
       if ((lastCap[it.id] || 0) > before) done++;
     }
+    // 매매나 전세를 하나도 못 받은 단지는 마지막에 한 번 더 (조금 천천히)
+    const zeroKeys = it => Object.keys(it.upd || {}).filter(k => k !== 'at' && !it.upd[k]);
+    const retry = list.filter(it => zeroKeys(it).length);
+    for (let i = 0; i < retry.length && !rpa.stop; i++) {
+      const it = retry[i];
+      for (const k of zeroKeys(it)) {
+        if (rpa.stop) break;
+        const m = k.match(/^(?:(\d+)평 )?(매매|전세)$/); if (!m) continue;
+        await sleep(1500);
+        it.upd[k] = await onePass(it, m[2] === '매매' ? 'A1' : 'B1', m[2], `다시 시도 ${i + 1}/${retry.length} · ${it.name}`, m[1] ? +m[1] : null);
+      }
+    }
     const stopped = rpa.stop;
     rpa = null;
+    save();
     if (!stopped && list.length === items.length && done > 0) { try { localStorage.setItem('apt-lastfull', String(Date.now())); } catch (e) {} }
     if (window.Land.status) window.Land.status('');
     if (!stopped && window.Land.closeNaver) window.Land.closeNaver();
@@ -280,7 +316,11 @@
     const dealNote = dealSum ? ` 실거래 ${dealSum}건도 새로 받았어요.` : ' 실거래는 아직 못 읽었어요(네이버 연결 정보에 원본이 기록돼요).';
     showMsg((stopped ? `업데이트를 멈췄어요. ${done}개 단지는 최신 가격으로 바뀌었어요.`
       : done === list.length ? (list.length > 1 ? `${done}개 단지 모두 최신 가격으로 바꿨어요.` : '')
-      : `${list.length}개 중 ${done}개만 바꿨어요. 나머지는 네이버에서 매물을 받지 못했어요.`) + dealNote);
+      : `${list.length}개 중 ${done}개만 바꿨어요. 나머지는 네이버에서 매물을 받지 못했어요.`) + dealNote
+      + (() => {
+        const miss = list.map(it => [it, Object.keys(it.upd || {}).filter(k => k !== 'at' && !it.upd[k])]).filter(x => x[1].length);
+        return miss.length ? ` 매물이 없거나 못 받은 것: ${miss.map(([it, ks]) => `${it.name}(${ks.join('·')})`).join(', ')}` : '';
+      })());
     render();
   }
 
@@ -451,6 +491,7 @@
       for (const r of d.raw) lines.push(`▶ ${r.p} (실거래 ${r.deals}건 읽음)`, r.b);
     }
     lines.push(`저장된 실거래: ${(it.deals || []).length}건`);
+    if (it.upd) lines.push(`마지막 업데이트(${when(it.upd.at)}): ${Object.keys(it.upd).filter(k => k !== 'at').map(k => `${k} ${it.upd[k]}건`).join(', ')}`);
     return `<details class="diag"><summary>네이버 연결 정보 (문제 해결용)</summary><pre>${esc(lines.join('\n'))}</pre></details>`;
   }
 
