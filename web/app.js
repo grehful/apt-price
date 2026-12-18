@@ -300,7 +300,7 @@
       old.pys = [...new Set(old.pys.concat(pys))];
       if (arts) { old.arts = arts.slice(0, MAX_ARTS); old.at = Date.now(); old.src = '네이버 화면'; record(old); }
       save(); render();
-      showMsg(`‘${old.name}’은(는) 이미 있어서 평형만 더했어요.`);
+      showMsg(`‘${old.name}’에 ${pys.join('·')}평형을 추가했어요. 목록에 평형마다 한 줄씩 나와요.`);
       return;
     }
     const it = { id, name, pys, added: Date.now() };
@@ -360,7 +360,8 @@
 
   // ---- 첫 화면: 단지마다 한 줄 ----
   function render() {
-    $('#cnt').textContent = items.length ? `${items.length}개 단지` : '';
+    const rowsN = items.reduce((n, it) => n + it.pys.length, 0);
+    $('#cnt').textContent = items.length ? `${items.length}개 단지${rowsN > items.length ? ` · ${rowsN}개 평형` : ''}` : '';
     $('#rpa').hidden = !items.length;
     $('#cmpBtn').hidden = items.length < 2;
     $('#rpa').disabled = !!rpa;
@@ -369,16 +370,16 @@
     if (!items.length) {
       L.innerHTML = '<div class="empty">아직 단지가 없어요.<br>단지명과 평형을 고르고 추가해 보세요.</div>';
     } else {
-      L.innerHTML = `<table class="sum"><thead><tr><th>단지</th><th>매매 호가</th><th>전세 호가</th><th>보유세</th></tr></thead><tbody>${items.map(it => {
-        const py = Math.max(...it.pys);
+      L.innerHTML = `<table class="sum"><thead><tr><th>단지</th><th>매매 호가</th><th>전세 호가</th><th>보유세</th></tr></thead><tbody>${items.flatMap(it => it.pys.slice().sort((a, b) => b - a).map(py => ({ it, py }))).map(({ it, py }) => {
+        // 같은 단지라도 평형마다 한 줄씩
         const r = it.arts ? Naver.summarize(it.arts, [py])[0] : null;
         const b = busy[it.id];
         const sale = b ? '<span class="spin"></span>' : r ? `<b>${esc(shortRange(r.sale))}</b>` : '<i>-</i>';
         const jeon = b ? '' : r ? esc(shortRange(r.jeonse)) : '<i>-</i>';
         const tr = b ? null : taxRow(it, py);
         const tax = b ? '' : tr && tr.total != null ? esc(Naver.fmt(tr.total)) : '<i>-</i>';
-        const sub = `${py}평형${it.pys.length > 1 ? ' 외' : ''}${it.at ? ' · ' + esc(when(it.at).split(' ')[0]) : it.err ? ' · 시세 없음' : ''}`;
-        return `<tr data-id="${esc(it.id)}"><td><b class="nm">${esc(it.name)}</b><i>${sub}</i></td><td>${sale}</td><td>${jeon}</td><td>${tax}</td></tr>`;
+        const sub = `${py}평형${it.at ? ' · ' + esc(when(it.at).split(' ')[0]) : it.err ? ' · 시세 없음' : ''}`;
+        return `<tr data-id="${esc(it.id)}" data-py="${py}"><td><b class="nm">${esc(it.name)}</b><i>${sub}</i></td><td>${sale}</td><td>${jeon}</td><td>${tax}</td></tr>`;
       }).join('')}</tbody></table>`;
     }
     renderDetail();
