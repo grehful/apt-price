@@ -364,7 +364,7 @@
     for (var i = 0; i < els.length && rows.length < 150; i++) {
       var e = els[i], x = spaced(e);
       if (x.length < 8 || x.length > 90 || !DATE.test(x) || !PRICE.test(x)) continue;
-      if (/평균|기준|추정|시세|공시|KB|호가/.test(x)) continue; // 실거래가 아닌 줄은 뺀다
+      if (/평균|기준|추정|시세|공시|KB|호가|최고|최저|원$/.test(x)) continue; // 실거래가 아닌 줄은 뺀다
       // 안쪽에 같은 조건의 더 작은 줄이 있으면 그걸 쓴다
       var inner = false;
       for (var c = e.firstElementChild; c; c = c.nextElementSibling) { var cx = spaced(c); if (DATE.test(cx) && PRICE.test(cx)) { inner = true; break; } }

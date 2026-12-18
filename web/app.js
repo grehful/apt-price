@@ -3,7 +3,7 @@
   const $ = s => document.querySelector(s);
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const KEY = 'apt-price-v1';
-  const APPVER = '0.20.1';
+  const APPVER = '0.21.0';
   const M = 'https://m.land.naver.com';
   const MAX_ARTS = 700;
   let items = load();
@@ -116,7 +116,7 @@
     const py = it ? it.py : curPassPy;
     const exOf = { 25: 59.9, 30: 74.9, 33: 84.9, 40: 114.9 };
     const ar = o.area || null;
-    const d = it ? (dealDiag[it.uid] = it.dd = { at: Date.now() }) : diagFor(cid); // 실거래 진단은 항목(평형)마다 따로, 앱을 다시 열어도 남게 저장
+    const d = it ? (dealDiag[it.uid] = it.dd = { at: Date.now(), api: it.dd && it.dd.api }) : diagFor(cid); // 실거래 진단은 항목(평형)마다 따로, 앱을 다시 열어도 남게 저장
     d.area = ar;
     // 시세 화면이 다른 평형을 보여 주고 있으면 그 줄은 이 항목 것이 아니다
     if (ar && ar.band && py && ar.band !== py) { d.dealRows = (o.rows || []).slice(0, 6); d.dealParsed = 0; d.dealTotal = (o.rows || []).length; d.dealFor = `버림(화면이 ${ar.sel || ar.clicked || ''} 평형)`; lastDom[cid] = Date.now(); save(); return; }
@@ -190,7 +190,7 @@
     const out = [];
     for (const it of a) {
       delete it.rows;
-      if (it.deals) it.deals = it.deals.filter(x => x.src === 'dom' || x.floor); // 화면에서 읽은 줄만 남긴다
+      if (it.deals) it.deals = it.deals.filter(x => x.src === 'dom' || x.src === 'api' || x.floor);
       if (it.uid && it.py) {
         it.pys = [it.py];
         if (it.arts) it.arts = it.arts.filter(a => Naver.bandOf(a) === it.py); // 평형 나누는 기준이 바뀌어도 그 평형 매물만
@@ -211,7 +211,7 @@
     }
     // 평형 기준을 공급평으로 바꾸면서(0.19.4) 예전 기준으로 받은 실거래는 한 번 비운다 (다음 업데이트 때 다시 받음)
     try {
-      if (!localStorage.getItem('apt-band2')) { for (const it of out) it.deals = []; localStorage.setItem('apt-band2', '1'); }
+      if (!localStorage.getItem('apt-band3')) { for (const it of out) it.deals = []; localStorage.setItem('apt-band3', '1'); }
     } catch (e) {}
     return out;
   }
@@ -244,6 +244,32 @@
     if (window.Land) window.Land.openNaver(url, cid || '', p); else window.open(url, '_blank');
   }
 
+  // 실거래 응답의 주소에 든 평형 번호 → 평형형(25/30/33/40)
+  function bandsInUrl(it, url) {
+    let q; try { q = new URL(url).searchParams; } catch (e) { return []; }
+    const nos = [];
+    for (const [k, v] of q) if (/pyeong|ptp|areaNo|typeNo/i.test(k)) for (const x of String(v).split(/[-,]/)) { const n = parseInt(x, 10); if (n > 0) nos.push(n); }
+    const types = (it.ptypes || []).concat(...(it.pgroups || []).map(g => g.types));
+    return [...new Set(nos.map(n => { const t = types.find(t => t.no === n); return t ? Naver.bandOf({ ex: t.ex, sup: t.sup }) : null; }).filter(x => x != null))];
+  }
+  function onRealPrice(cid, url, j, body) {
+    const it = targetOf(cid); if (!it) return;
+    const deals = Naver.extractDeals(j, url).filter(x => x.trade === '매매').map(x => Object.assign(x, { src: 'api' }));
+    const bands = bandsInUrl(it, url);
+    const dd = it.dd || (it.dd = {});
+    const scr = dealDiag[it.uid] && dealDiag[it.uid].area;
+    let ok, why;
+    if (bands.length) { ok = bands.every(b => b === it.py); why = '주소 평형 ' + bands.join(',') + '평형'; }
+    else { ok = !!(scr && scr.band === it.py); why = ok ? '시세 화면 평형 일치' : '평형을 알 수 없어 버림'; }
+    let path = url; try { const u = new URL(url); path = u.pathname + u.search; } catch (e) {}
+    dd.api = (dd.api || []).filter(r => r.p !== path);
+    dd.api.unshift({ p: path.slice(0, 220), n: deals.length, ok, why, b: body.slice(0, 600) });
+    dd.api = dd.api.slice(0, 4);
+    lastAny[cid] = Date.now(); lastDom[cid] = Date.now();
+    if (ok && deals.length) mergeDeals(it, deals);
+    save(); render(); if (graphId === it.uid) drawGraph();
+  }
+
   // 네이버 화면에서 매물 목록을 불러올 때마다 들어온다
   window.__captured = (cid, url, body) => {
     let j; try { j = JSON.parse(body); } catch (e) { return; }
@@ -252,7 +278,7 @@
     if (!/gfp|auth\/mount|community/i.test(url)) lastAny[cid] = Date.now();
     if (/article\/list/i.test(url)) { const r0 = j.result || j; hasMore[cid] = r0.hasNextPage === true || r0.moreDataYn === 'Y'; }
     let types = Naver.extractPyeongTypes(j);
-    if (/front-api\/.*pyeong/i.test(url)) {
+    if (/front-api\/.*pyeong/i.test(url) && !/realPrice/i.test(url)) {
       types = types.concat(Naver.extractPyeongGroups(j));
       const groups = Naver.extractGroups(j);
       if (groups.length) onGroups(cid, groups);
@@ -272,8 +298,8 @@
       d.raw = d.raw.slice(0, 6);
     }
     if (types.length) onTypes(cid, types); // 평형 번호를 처음 알게 되면 고른 평형 주소로 다시 연다
-    // 네이버의 다른 응답(시세 그래프·최고가 등)에도 날짜+가격이 있어서 실거래로 잘못 들어갔다.
-    // 실거래는 '시세' 탭 화면에 보이는 줄(__dealsDom)에서만 받는다.
+    // 실거래 목록 응답(…/realPrice…, 요약·최고/최저 제외)은 평형 번호를 확인해서 그 평형 항목에만 넣는다
+    if (/realPrice|real-price|realprice/i.test(url) && !/summary/i.test(url)) onRealPrice(cid, url, j, body);
     applyTax(cid, Naver.extractTax(j));
     const arts = Naver.extract(j);
     if (!arts.length) return;
@@ -553,6 +579,9 @@
     if (d && d.dealRows) lines.push(`시세 탭에서 읽은 줄 ${d.dealTotal || d.dealRows.length}개 중 ${d.dealParsed}건 인식 → ${d.dealFor || ''}:`, ...d.dealRows);
     else lines.push('시세 탭에서 읽은 줄: 없음');
     if (d.at) lines.push(`(시세 탭 기록 시각 ${when(d.at)})`);
+    const apis = (dealDiag[it.uid] && dealDiag[it.uid].api) || (it.dd && it.dd.api) || [];
+    if (apis.length) { lines.push('실거래 응답:'); for (const r of apis) lines.push(`▶ ${r.p} · ${r.n}건 · ${r.ok ? '넣음' : '안 넣음'}(${r.why})`, r.b); }
+    else lines.push('실거래 응답: 없음');
     lines.push(
       `평형 번호: ${(it.ptypes || []).map(t => t.no + '=' + (t.sup ? '공급' + (t.sup / 3.3058).toFixed(1) + '평' : '') + (t.ex ? '/전용' + Math.round(t.ex) : '')).join(', ') || '아직 모름'}`,
       `유사면적 그룹: ${(it.pgroups || []).map(g => g.name + '=' + g.rep + '[' + g.types.map(t => t.no + ':' + (t.sup ? (t.sup / 3.3058).toFixed(1) + '평' : '?') + '/' + (t.ex ? Math.round(t.ex) + '㎡' : '?')).join(' ') + ']').join(', ') || '아직 모름'}`,
