@@ -113,8 +113,12 @@
     const it = targetOf(cid);
     const py = it ? it.py : curPassPy;
     const exOf = { 25: 59.9, 30: 74.9, 33: 84.9, 40: 114.9 };
-    const deals = Naver.parseDealRows(o.rows, { trade: '매매', ex: py ? exOf[py] : null }).map(x => Object.assign(x, { src: 'dom' }));
+    const ar = o.area || null;
     const d = diagFor(cid);
+    d.area = ar;
+    // 시세 화면이 다른 평형을 보여 주고 있으면 그 줄은 이 항목 것이 아니다
+    if (ar && ar.band && py && ar.band !== py) { d.dealRows = (o.rows || []).slice(0, 6); d.dealParsed = 0; d.dealTotal = (o.rows || []).length; d.dealFor = `버림(화면이 ${ar.sel || ar.clicked || ''} 평형)`; lastDom[cid] = Date.now(); return; }
+    const deals = Naver.parseDealRows(o.rows, { trade: '매매', ex: py ? exOf[py] : null }).map(x => Object.assign(x, { src: 'dom' }));
     d.dealRows = (o.rows || []).slice(0, 6);
     d.dealParsed = deals.length;
     d.dealTotal = (o.rows || []).length;
@@ -346,7 +350,7 @@
       if (!rpa.stop && window.Land.clickNaverTab) {
         if (window.Land.status) window.Land.status(`${msg} · ${py ? py + '평 ' : ''}실거래가`);
         curPassPy = py || null;
-        window.Land.clickNaverTab('시세');
+        window.Land.clickNaverTab('시세|' + py);
         // 화면의 실거래 줄이 들어오고(더보기로 늘어날 수 있음) 2.5초 동안 더 안 늘면 다음으로. 최대 14초
         const t1 = Date.now(), dom0 = lastDom[it.id] || 0;
         while (!rpa.stop && Date.now() - t1 < 14000) {
@@ -558,6 +562,7 @@
       for (const r of d.raw) lines.push(`▶ ${r.p} (실거래 ${r.deals}건 읽음)`, r.b);
     }
     lines.push(`저장된 실거래: ${(it.deals || []).length}건`);
+    if (d && d.area) lines.push(`시세 화면 면적 단추: ${(d.area.labels || []).join(', ') || '없음'}${d.area.clicked ? ' · 누름 ' + d.area.clicked : ''}${d.area.sel ? ' · 선택됨 ' + d.area.sel : ''}${d.area.note ? ' · ' + d.area.note : ''}`);
     if (d && d.dealRows) lines.push(`시세 탭에서 읽은 줄 ${d.dealTotal || d.dealRows.length}개 중 ${d.dealParsed}건 인식 → ${d.dealFor || ''}:`, ...d.dealRows);
     else lines.push('시세 탭에서 읽은 줄: 없음');
     if (it.upd) lines.push(`마지막 업데이트(${when(it.upd.at)}): ${Object.keys(it.upd).filter(k => k !== 'at').map(k => `${k} ${it.upd[k]}건`).join(', ')}`);

@@ -268,6 +268,10 @@
 
   // ---- 앱이 부르면 탭(예: '시세')을 누른다 ----
   window.__aptClickTab = function (name) {
+    // '시세|30' → 시세 탭을 누르고, 그 화면의 면적 선택을 30평형(공급 28~31평)으로 맞춘다
+    var parts = String(name).split('|'); name = parts[0];
+    var wantBand = parts[1] ? +parts[1] : 0;
+    window.__aptArea = null;
     // 글자 조각이 정확히 name 인 것 중 화면 위쪽(탭 막대)에 있는 것을 누른다
     var best = null, bestY = 1e9;
     eachText(function (t, el) {
@@ -281,8 +285,14 @@
       var tgt = best.closest('a,button,[role=tab],li') || best;
       tgt.click();
       // 실거래 줄을 화면에서 읽어 앱에 보낸다 (여러 번: 늦게 그려질 수 있어서)
-      var k = 0, more = 0, iv = setInterval(function () {
+      var k = 0, more = 0, picked = !wantBand, iv = setInterval(function () {
         k++;
+        // 1) 시세 화면의 면적 단추(예: '29평', '96.4A㎡')에서 이 평형 것을 고른다
+        if (!picked) {
+          var r = pickArea(wantBand);
+          if (r === 'done' || k > 6) picked = true; else return;
+        }
+        if (window.__aptArea && window.__aptArea.band && window.__aptArea.band !== wantBand) return; // 다른 평형 화면이면 읽지 않는다
         scrapeDeals();
         // 실거래 목록의 '더보기'를 몇 번 눌러 1년치가 보이게 한다
         if (k > 2 && more < 6) {
@@ -291,10 +301,51 @@
           if (mb) { more++; (mb.closest('a,button') || mb).click(); }
           else window.scrollBy(0, 600);
         }
-        if (k >= 18) clearInterval(iv);
+        if (k >= 18) { clearInterval(iv); if (!lastDeals && window.LandSpy && window.LandSpy.dealsDom) window.LandSpy.dealsDom(JSON.stringify({ u: location.href, rows: [], area: window.__aptArea })); }
       }, 700);
     }
     return !!best;
+  };
+
+  // 시세 화면의 면적 단추 찾기: '29평', '32A평', '96.4㎡', '96A㎡' 같은 짧은 글자
+  var areaInfo = function (t) {
+    var m = t.match(/^(?:공급\s*)?([\d.]+)\s*[A-Z]{0,2}\s*(평|㎡|m²)(\s*\(.*\))?$/);
+    if (!m) return null;
+    var v = parseFloat(m[1]); if (!(v > 0)) return null;
+    var p = m[2] === '평' ? v : v / 3.3058; // 앞 숫자는 공급 기준
+    var b = bandSup(p);
+    return { p: Math.round(p * 10) / 10, band: b };
+  };
+  var isSel = function (el) {
+    for (var e = el, u = 0; e && u < 4; e = e.parentElement, u++) {
+      if (e.getAttribute && (e.getAttribute('aria-selected') === 'true' || e.getAttribute('aria-pressed') === 'true' || e.getAttribute('aria-checked') === 'true')) return true;
+      if (/(^|[\s_-])(is_?)?(selected|active|on|checked|current)([\s_-]|$)/i.test(String(e.className && e.className.baseVal != null ? e.className.baseVal : e.className))) return true;
+    }
+    return false;
+  };
+  var areaTries = 0;
+  var pickArea = function (want) {
+    var cands = [];
+    eachText(function (t, el) {
+      if (t.length > 24 || !el || !el.getClientRects().length) return;
+      var a = areaInfo(t); if (!a) return;
+      cands.push({ t: t, el: el, a: a, sel: isSel(el) });
+    });
+    var labels = cands.map(function (c) { return c.t + (c.sel ? '*' : ''); });
+    if (!cands.length) { window.__aptArea = { labels: [], note: '면적 단추 없음' }; return areaTries++ > 3 ? 'done' : 'wait'; }
+    var mine = cands.filter(function (c) { return c.a.band === want; });
+    var cur = cands.filter(function (c) { return c.sel; })[0];
+    if (cur && cur.a.band === want) { window.__aptArea = { labels: labels, sel: cur.t, band: want }; return 'done'; }
+    if (mine.length && areaTries < 4) {
+      areaTries++;
+      var tgt = mine[0].el; tgt = tgt.closest('button,a,[role=tab],[role=option],li,label') || tgt;
+      tgt.click();
+      window.__aptArea = { labels: labels, clicked: mine[0].t, band: want };
+      return 'wait';
+    }
+    // 이 평형 단추가 안 보이면: 지금 골라진 단추가 있으면 그 평형으로 표시(다르면 읽지 않음), 없으면 그냥 읽는다
+    window.__aptArea = { labels: labels, sel: cur ? cur.t : '', band: cur ? cur.a.band : (mine.length ? want : 0), note: mine.length ? '' : '이 평형 단추 없음' };
+    return 'done';
   };
 
   // 날짜와 가격이 함께 있는 짧은 줄 = 실거래 줄로 보고 글자를 모은다
@@ -323,7 +374,7 @@
     var key = rows.join('\n');
     if (!rows.length || key === lastDeals) return;
     lastDeals = key;
-    window.LandSpy.dealsDom(JSON.stringify({ u: location.href, rows: rows }));
+    window.LandSpy.dealsDom(JSON.stringify({ u: location.href, rows: rows, area: window.__aptArea }));
   };
 
   // ---- 전체 업데이트 때: 화면을 끝까지 내려서 매물을 모두 불러오게 한다 ----
