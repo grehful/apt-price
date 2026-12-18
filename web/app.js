@@ -3,7 +3,7 @@
   const $ = s => document.querySelector(s);
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const KEY = 'apt-price-v1';
-  const APPVER = '0.21.1';
+  const APPVER = '0.22.0';
   const M = 'https://m.land.naver.com';
   const MAX_ARTS = 700;
   let items = load();
@@ -128,8 +128,8 @@
     lastAny[cid] = Date.now();
     lastDom[cid] = Date.now();
     if (!deals.length) { save(); return; }
-    if (it) { mergeDeals(it, deals.filter(x => dealFits(x, it.py))); save(); render(); if (graphId === it.uid) drawGraph(); }
-    else sessionDeals[cid] = (sessionDeals[cid] || []).concat(deals);
+    // 화면 글자의 실거래 줄은 전월세가 섞이고 연도가 없어서 넣지 않는다. 실거래는 네이버 실거래 목록 응답(onRealPrice)으로만 받는다.
+    save();
   };
   function dealFits(x, py) {
     if (x.ex == null && x.sup == null) return true;
@@ -178,7 +178,7 @@
   function mergeDeals(it, deals) {
     const m = new Map((it.deals || []).map(x => [x.key, x]));
     for (const x of deals) m.set(x.key, x);
-    const cut = Date.now() - 366 * DAY;
+    const cut = Date.now() - 3 * 366 * DAY; // 실거래는 3년치
     it.deals = [...m.values()].filter(x => x.t >= cut).sort((a, b) => b.t - a.t).slice(0, 500);
   }
 
@@ -190,7 +190,7 @@
     const out = [];
     for (const it of a) {
       delete it.rows;
-      if (it.deals) it.deals = it.deals.filter(x => x.src === 'dom' || x.src === 'api' || x.floor);
+      if (it.deals) it.deals = it.deals.filter(x => x.src === 'api');
       if (it.uid && it.py) {
         it.pys = [it.py];
         if (it.arts) it.arts = it.arts.filter(a => Naver.bandOf(a) === it.py); // 평형 나누는 기준이 바뀌어도 그 평형 매물만
@@ -263,8 +263,8 @@
     else { ok = !!(scr && scr.band === it.py); why = ok ? '시세 화면 평형 일치' : '평형을 알 수 없어 버림'; }
     let path = url; try { const u = new URL(url); path = u.pathname + u.search; } catch (e) {}
     dd.api = (dd.api || []).filter(r => r.p !== path);
-    const yr = deals.filter(x => x.t >= Date.now() - 366 * DAY).length;
-    dd.api.unshift({ p: path.slice(0, 220), n: deals.length + (yr < deals.length ? `(1년 안 ${yr})` : ''), ok, why, b: body.slice(0, 300) });
+    const yr = deals.filter(x => x.t >= Date.now() - 3 * 366 * DAY).length;
+    dd.api.unshift({ p: path.slice(0, 220), n: deals.length + (yr < deals.length ? `(3년 안 ${yr})` : ''), ok, why, b: body.slice(0, 300) });
     dd.api = dd.api.slice(0, 10);
     lastAny[cid] = Date.now(); lastDom[cid] = Date.now();
     if (ok && deals.length) mergeDeals(it, deals);
@@ -707,7 +707,7 @@
 
   // ---- 그래프 (최근 3개월) ----
   let graphId = null, gPy = 33, gTrade = '매매', gRange = '3m';
-  const RANGES = { '10d': { label: '10일', days: 10 }, '3m': { label: '3개월', days: 91 }, '1y': { label: '1년', days: 365 } };
+  const RANGES = { '10d': { label: '10일', days: 10 }, '3m': { label: '3개월', days: 91 }, '1y': { label: '1년', days: 365 }, '3y': { label: '3년', days: 1096 } };
   const NS = 'http://www.w3.org/2000/svg';
 
   function openGraph(it) {
@@ -756,7 +756,8 @@
     const vals = ask.map(p => p.v).concat(deals.map(d => d.price), regs.map(p => p.v));
     $('#gEmpty').hidden = vals.length > 0;
     if (!vals.length) {
-      $('#gEmpty').innerHTML = `최근 ${R0.label} ${gPy}평형 ${gTrade} 기록이 아직 없어요.<br>‘네이버에서 보기’에서 <b>실거래가</b> 화면을 열면 실거래가 채워지고, 시세를 불러올 때마다 호가가 하루 한 번 기록돼요.`;
+      const older = dealsFor(it, gPy, gTrade)[0];
+      $('#gEmpty').innerHTML = `최근 ${R0.label} ${gPy}평형 ${gTrade} 기록이 없어요.` + (older ? `<br>마지막 실거래는 ${new Date(older.t).getUTCFullYear()}.${new Date(older.t).getUTCMonth() + 1}.${new Date(older.t).getUTCDate()} ${esc(Naver.fmt(older.price))}이에요. 더 긴 기간을 눌러 보세요.` : '<br>전체 업데이트를 하면 네이버 실거래(3년)를 받아와요.');
     }
     let lo = vals.length ? Math.min(...vals) : 0, hi = vals.length ? Math.max(...vals) : 10000;
     const pad = Math.max((hi - lo) * 0.15, hi * 0.02, 300); lo = Math.max(0, lo - pad); hi += pad;
@@ -783,10 +784,10 @@
       let d = new Date(d0.getFullYear(), d0.getMonth(), d0.getDate() + 1);
       while (d.getTime() <= now) { tick(d.getTime(), `${d.getMonth() + 1}/${d.getDate()}`); d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 2); }
     } else {
-      const stepM = gRange === '1y' ? 2 : 1;
+      const stepM = gRange === '3y' ? 6 : gRange === '1y' ? 2 : 1;
       let m = new Date(d0.getFullYear(), d0.getMonth() + 1, 1);
       while (m.getTime() <= now) {
-        tick(m.getTime(), m.getMonth() === 0 ? `${String(m.getFullYear()).slice(2)}년 1월` : (m.getMonth() + 1) + '월');
+        tick(m.getTime(), m.getMonth() === 0 || gRange === '3y' ? `${String(m.getFullYear()).slice(2)}.${m.getMonth() + 1}월` : (m.getMonth() + 1) + '월');
         m = new Date(m.getFullYear(), m.getMonth() + stepM, 1);
       }
     }
@@ -1020,7 +1021,7 @@
     const d0 = new Date(from);
     const tick = (t, label) => { el('line', { x1: x(t), x2: x(t), y1: T, y2: H - Bt, class: 'grid' }); el('text', { x: x(t), y: H - Bt + 16, 'text-anchor': 'middle', class: 'ax' }, label); };
     if (cRange === '10d') { let d = new Date(d0.getFullYear(), d0.getMonth(), d0.getDate() + 1); while (d.getTime() <= now) { tick(d.getTime(), `${d.getMonth() + 1}/${d.getDate()}`); d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 2); } }
-    else { const sm = cRange === '1y' ? 2 : 1; let m = new Date(d0.getFullYear(), d0.getMonth() + 1, 1); while (m.getTime() <= now) { tick(m.getTime(), (m.getMonth() + 1) + '월'); m = new Date(m.getFullYear(), m.getMonth() + sm, 1); } }
+    else { const sm = cRange === '3y' ? 6 : cRange === '1y' ? 2 : 1; let m = new Date(d0.getFullYear(), d0.getMonth() + 1, 1); while (m.getTime() <= now) { tick(m.getTime(), (cRange === '3y' ? String(m.getFullYear()).slice(2) + '.' : '') + (m.getMonth() + 1) + '월'); m = new Date(m.getFullYear(), m.getMonth() + sm, 1); } }
     for (const s of S) {
       if (s.ask.length > 1) el('polyline', { points: s.ask.map(p => x(p.t) + ',' + y(p.v)).join(' '), class: 'l' + s.c });
       for (const p of s.ask) el('circle', { cx: x(p.t), cy: y(p.v), r: 3.5, class: 'p' + s.c });

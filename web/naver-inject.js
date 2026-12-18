@@ -276,7 +276,7 @@
       var nos = parts[2].split('-'), cx = parts[3];
       var pad = function (n) { return (n < 10 ? '0' : '') + n; };
       var ymd = function (d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };
-      var now = new Date(), from = new Date(now.getFullYear() - 1, now.getMonth(), now.getDate());
+      var now = new Date(), from = new Date(now.getFullYear() - 3, now.getMonth(), now.getDate());
       nos.forEach(function (no, i) {
         setTimeout(function () {
           try {
