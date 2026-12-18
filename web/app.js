@@ -659,14 +659,14 @@
   let cmpOpen = false, cTrade = '매매', cRange = '3m';
   // 단지마다 평형을 따로 고른다 (같은 평형끼리만 비교하는 게 아니니까)
   let cPyA = 33, cPyB = 33;
-  const pyOf = (it, A) => it === A ? cPyA : cPyB;
+  const pyOfSide = c => c === 'a' ? cPyA : cPyB; // 같은 단지를 양쪽에 놓아도 평형은 쪽마다 따로
   const defaultPy = it => it && it.pys && it.pys.length ? Math.max(...it.pys) : 33;
   let cSel = (() => { try { return JSON.parse(localStorage.getItem('apt-cmp') || 'null') || {}; } catch (e) { return {}; } })();
 
   function openCmp() {
     cmpOpen = true;
     if (!items.find(x => x.id === cSel.a)) cSel.a = items[0] && items[0].id;
-    if (!items.find(x => x.id === cSel.b) || cSel.b === cSel.a) cSel.b = (items.find(x => x.id !== cSel.a) || {}).id;
+    if (!items.find(x => x.id === cSel.b)) cSel.b = (items.find(x => x.id !== cSel.a) || items[0] || {}).id;
     if (cSel.pa) cPyA = cSel.pa; else cPyA = defaultPy(items.find(x => x.id === cSel.a));
     if (cSel.pb) cPyB = cSel.pb; else cPyB = defaultPy(items.find(x => x.id === cSel.b));
     $('#cmp').hidden = false;
@@ -717,11 +717,12 @@
     $('#dTrades').innerHTML = ['매매', '전세'].map(t => `<button type="button" class="chip${t === dTrade ? ' on' : ''}" data-dt="${t}">${t}</button>`).join('');
     $('#dRanges').innerHTML = DRANGES.map(d => `<button type="button" class="chip${d === dDays ? ' on' : ''}" data-dd="${d}">${d}일</button>`).join('');
     const now = Date.now(), from = now - dDays * DAY;
-    const listOf = it => it ? (it.arts || []).filter(a => a.trade === dTrade && Naver.bandOf(a) === pyOf(it, A)) : [];
+    const listOf = (it, py) => it ? (it.arts || []).filter(a => a.trade === dTrade && Naver.bandOf(a) === py) : [];
     const S = [A, B].map((it, i) => {
-      const L0 = listOf(it);
+      const c = i ? 'b' : 'a', py = pyOfSide(c);
+      const L0 = listOf(it, py);
       return {
-        c: i ? 'b' : 'a', name: it ? `${it.name} ${pyOf(it, A)}평` : '',
+        c, name: it ? `${it.name} ${py}평` : '',
         regs: L0.filter(a => a.rt && a.rt >= from - DAY).map(a => ({ t: Math.min(a.rt + DAY / 2, now), v: a.price })),
         noDate: L0.filter(a => !a.rt).length,
         deals: [], // 호가 그림에는 실거래를 넣지 않는다
@@ -765,9 +766,10 @@
   function listCmp(A, B) {
     const col = (it, c) => {
       if (!it) return '<div></div>';
-      const g = (it.arts || []).filter(a => a.trade === cTrade && Naver.bandOf(a) === pyOf(it, A)).sort((a, b) => a.price - b.price);
+      const py = pyOfSide(c);
+      const g = (it.arts || []).filter(a => a.trade === cTrade && Naver.bandOf(a) === py).sort((a, b) => a.price - b.price);
       const lvT = { low: '저층', mid: '중층', high: '고층' };
-      return `<div><h3><span class="dot d${c}"></span>${esc(it.name)} ${pyOf(it, A)}평 <small>${g.length}건</small></h3>${g.slice(0, 12).map(a =>
+      return `<div><h3><span class="dot d${c}"></span>${esc(it.name)} ${py}평 <small>${g.length}건</small></h3>${g.slice(0, 12).map(a =>
         `<div class="it"><b>${esc(Naver.fmt(a.price))}</b><i>${[a.dong ? esc(a.dong) + '동' : '', a.fl ? esc(a.fl) + '층' : (a.lv ? lvT[a.lv] : ''), a.ex ? '전용 ' + Math.round(a.ex) + '㎡' : ''].filter(Boolean).join(' · ')}</i></div>`).join('') || '<div class="st">매물 없음</div>'}
         ${g.length > 12 ? `<div class="st">외 ${g.length - 12}건</div>` : ''}</div>`;
     };
@@ -787,13 +789,17 @@
     const f = v => v == null ? '-' : esc(Naver.fmt(v));
     const row = (k, va, vb) => `<tr><td class="k">${k}</td><td>${va}</td><td>${vb}</td></tr>`;
     let diff = '';
-    if (cPyA !== cPyB && sa && sb && sa.perPy && sb.perPy && A !== B) {
+    const nmA = A ? `${A.name} ${cPyA}평` : '', nmB = B ? `${B.name} ${cPyB}평` : '';
+    const same = A === B && cPyA === cPyB;
+    if (cPyA !== cPyB && sa && sb && sa.perPy && sb.perPy && !same) {
       const d = sb.perPy - sa.perPy;
-      diff = `<p class="cdiff">평형이 달라서 평당가로 보면 ${esc((d > 0 ? B : A).name)}이(가) 평당 <b>${esc(Naver.fmt(Math.abs(d)))}</b> 더 비싸요.</p>`;
-    } else if (sa && sb && sa.sale.med && sb.sale.med && A !== B) {
+      const tot = sa.sale.med && sb.sale.med ? ` 총액은 ${esc((sb.sale.med > sa.sale.med ? nmB : nmA))}이(가) <b>${esc(Naver.fmt(Math.abs(sb.sale.med - sa.sale.med)))}</b> 더 비싸요.` : '';
+      diff = d === 0 ? `<p class="cdiff">평당가는 같아요.${tot}</p>`
+        : `<p class="cdiff">평당가로 보면 ${esc(d > 0 ? nmB : nmA)}이(가) 평당 <b>${esc(Naver.fmt(Math.abs(d)))}</b> 더 비싸요.${tot}</p>`;
+    } else if (sa && sb && sa.sale.med && sb.sale.med && !same) {
       const d = sb.sale.med - sa.sale.med;
       diff = d === 0 ? `<p class="cdiff">매매 중간값이 <b>같아요</b>.</p>`
-        : `<p class="cdiff">${esc((d > 0 ? B : A).name)}이(가) 매매 중간값 기준 <b>${esc(Naver.fmt(Math.abs(d)))}</b> 더 비싸요.</p>`;
+        : `<p class="cdiff">${esc(d > 0 ? nmB : nmA)}이(가) 매매 중간값 기준 <b>${esc(Naver.fmt(Math.abs(d)))}</b> 더 비싸요.</p>`;
     }
     $('#cTable').innerHTML = `<table class="cmpt"><thead><tr><th></th><th><span class="dot da"></span> ${esc(A ? A.name : '-')}<i>${cPyA}평형</i></th><th><span class="dot db"></span> ${esc(B ? B.name : '-')}<i>${cPyB}평형</i></th></tr></thead><tbody>
       ${row('매매 호가', `<b>${rng(sa.sale)}</b><i>${sa.sale.n}건</i>`, `<b>${rng(sb.sale)}</b><i>${sb.sale.n}건</i>`)}
@@ -819,13 +825,13 @@
     const R0 = RANGES[cRange];
     $('#cLabel').textContent = `실거래가 · 최근 ${R0.label} ${cTrade} (${cPyA}평 vs ${cPyB}평)`;
     const now = Date.now(), from = now - R0.days * DAY, key = cTrade === '매매' ? 's' : 'j';
-    const askOf = it => it ? (it.hist || []).filter(h => h.py === pyOf(it, A) && h[key] != null)
+    const askOf = (it, py) => it ? (it.hist || []).filter(h => h.py === py && h[key] != null)
       .map(h => ({ t: Math.min(Date.parse(h.d + 'T12:00:00'), now), v: h[key] })).filter(p => p.t >= from).sort((a, b) => a.t - b.t) : [];
-    const dealOf = it => it ? dealsFor(it, pyOf(it, A), cTrade).filter(x => x.t >= from) : [];
-    const regOf = it => it ? (it.arts || []).filter(a => a.trade === cTrade && a.rt && Naver.bandOf(a) === pyOf(it, A) && a.rt >= from - DAY)
+    const dealOf = (it, py) => it ? dealsFor(it, py, cTrade).filter(x => x.t >= from) : [];
+    const regOf = (it, py) => it ? (it.arts || []).filter(a => a.trade === cTrade && a.rt && Naver.bandOf(a) === py && a.rt >= from - DAY)
       .map(a => ({ t: Math.min(a.rt + DAY / 2, now), v: a.price })) : [];
     // 실거래가 그래프: 실거래만 그린다 (호가는 아래 '호가' 그림에서)
-    const S = [{ ask: [], deals: dealOf(A), regs: [], c: 'a' }, { ask: [], deals: dealOf(B), regs: [], c: 'b' }];
+    const S = [{ ask: [], deals: dealOf(A, cPyA), regs: [], c: 'a' }, { ask: [], deals: dealOf(B, cPyB), regs: [], c: 'b' }];
     const svg = $('#cSvg');
     while (svg.firstChild) svg.removeChild(svg.firstChild);
     const W = svg.clientWidth || 340, H = CH, L = 48, Rr = 12, T = CT, Bt = CB;
