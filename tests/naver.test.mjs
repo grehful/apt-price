@@ -225,3 +225,11 @@ test('화면 글자에서 실거래 읽기', () => {
   assert.equal(N.parseDealRows(['2026.12.01 33억 12층'])[0].price, 330000);
   assert.equal(N.parseDealRows(['2026.12.01 32억 5000 3층'])[0].price, 325000);
 });
+
+test('실거래 줄이 평으로 나올 때', () => {
+  const [a] = N.parseDealRows(['2026.11.03 34평 33억 5,000 12층'], { trade: '매매', ex: 84.9 });
+  assert.equal(a.price, 335000); assert.equal(a.floor, '12'); assert.equal(a.ex, null);
+  assert.equal(N.bandOf(a), 33);
+  const [b] = N.parseDealRows(['2026.11.03 25평 24억 3층']);
+  assert.equal(b.price, 240000); assert.equal(b.pyv, 25);
+});

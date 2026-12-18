@@ -119,9 +119,14 @@
     d.dealParsed = deals.length;
     lastAny[cid] = Date.now();
     if (!deals.length) return;
-    if (it) { mergeDeals(it, deals.filter(x => Naver.bandOf(x) === it.py || (x.ex == null && x.sup == null))); save(); render(); if (graphId === it.uid) drawGraph(); }
+    if (it) { mergeDeals(it, deals.filter(x => dealFits(x, it.py))); save(); render(); if (graphId === it.uid) drawGraph(); }
     else sessionDeals[cid] = (sessionDeals[cid] || []).concat(deals);
   };
+  function dealFits(x, py) {
+    if (x.ex == null && x.sup == null) return true;
+    if (Naver.bandOf(x) === py) return true;
+    return !!x.pyv && Naver.bandOf({ ex: x.pyv * 3.3058 }) === py; // '평'이 전용 기준일 때
+  }
 
   // 네이버 화면에 보인 공시가격·보유세 (글자에서 읽은 값)
   window.__taxInfo = (cid, json) => {
@@ -413,7 +418,7 @@
       if (sessionPtypes[id]) mergePtypes(it, sessionPtypes[id]);
       const mine = (arts || []).filter(a => Naver.bandOf(a) === py);
       if (mine.length) { it.arts = mine.slice(0, MAX_ARTS); it.at = Date.now(); it.src = '네이버 화면'; record(it); }
-      if (sessionDeals[id]) mergeDeals(it, sessionDeals[id].filter(x => Naver.bandOf(x) === py));
+      if (sessionDeals[id]) mergeDeals(it, sessionDeals[id].filter(x => dealFits(x, py)));
       if (sessionTax[id]) mergeTax(it, sessionTax[id].filter(r => !(r.ex || r.sup) || Naver.bandOf({ ex: r.ex || null, sup: r.sup || null }) === py));
       items.unshift(it); added.push(it);
     }
@@ -646,7 +651,7 @@
   };
 
   function dealsFor(it, py, trade) {
-    return (it.deals || []).filter(x => x.trade === trade && (Naver.bandOf(x) === py || (x.ex == null && x.sup == null && it.py === py)));
+    return (it.deals || []).filter(x => x.trade === trade && (dealFits(x, py) && it.py === py || Naver.bandOf(x) === py));
   }
 
   function drawGraph() {

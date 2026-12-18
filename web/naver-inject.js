@@ -223,9 +223,10 @@
           var want = window.__aptPys, rows = [], seen = [];
           eachText(function (t, el) {
             // '109.2A㎡ (84.99A)', '109㎡ (84.99)', '136~138㎡ (108~110)' 같은 줄
-            var m = t.match(/^([\d.]+)(?:\s*~\s*[\d.]+)?\s*[A-Z]{0,2}\s*(㎡|m²|m2)\s*\(\s*(전용\s*)?([\d.]+)(?:\s*~\s*([\d.]+))?/);
+            var m = t.match(/^([\d.]+)(?:\s*~\s*[\d.]+)?\s*[A-Z]{0,2}\s*(㎡|m²|m2|평)\s*\(\s*(전용\s*)?([\d.]+)(?:\s*~\s*([\d.]+))?/);
             if (!m || !visible(el)) return;
             var exv = m[5] ? (parseFloat(m[4]) + parseFloat(m[5])) / 2 : parseFloat(m[4]);
+            if (m[2] === '평') exv = exv * 3.3058; // 평으로 보일 때는 ㎡로 바꿔서 본다
             var row = rowOf(el);
             if (seen.indexOf(row) >= 0) return;
             seen.push(row);

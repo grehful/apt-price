@@ -425,11 +425,14 @@
       if (trade === '월세') continue;
       const fm = x.match(/(\d{1,3})\s*층/);
       const am = x.match(/([\d.]+)\s*[A-Z]?\s*(㎡|m²)/);
-      const ex = am ? parseFloat(am[1]) : (def && def.ex) || null;
-      const key = [t, trade, price, fm ? fm[1] : '', ex || ''].join('|');
+      const pm2 = !am && x.match(/(\d{1,2}(?:\.\d)?)\s*[A-Z]?\s*평(?!균|당)/); // '34평', '34A평'
+      const pyv = pm2 ? parseFloat(pm2[1]) : null;
+      const ex = am ? parseFloat(am[1]) : pyv ? null : (def && def.ex) || null;
+      const sup = pyv ? Math.round(pyv * 3.3058 * 10) / 10 : null;
+      const key = [t, trade, price, fm ? fm[1] : '', ex || (pyv ? pyv + '평' : '')].join('|');
       if (seen.has(key)) continue;
       seen.add(key);
-      out.push({ key, t, trade, price, ex: ex && ex < 200 ? ex : null, sup: null, floor: fm ? fm[1] : '' });
+      out.push({ key, t, trade, price, ex: ex && ex < 200 ? ex : null, sup, pyv, floor: fm ? fm[1] : '' });
     }
     return out;
   }
