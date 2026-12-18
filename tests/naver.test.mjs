@@ -215,3 +215,13 @@ test('한 평형만 받아도 다른 평형은 남는다', () => {
   const m = N.mergeArts(old, [{ key: 'd', trade: '매매', price: 238000, ex: 59.9 }]);
   assert.deepEqual(m.map(x => x.key).sort(), ['b', 'c', 'd']);
 });
+
+test('화면 글자에서 실거래 읽기', () => {
+  const d = N.parseDealRows(['2026.11.03 25억 5,000 12층', '26.10.21 매매 24억 7층', '2026.09.01 전세 12억 3층', '2026.09.02 월세 1억/200', '단지 소개 2026.01.01'], { trade: '매매', ex: 84.99 });
+  assert.equal(d.length, 3);
+  assert.deepEqual([d[0].price, d[0].floor, d[0].trade, d[0].ex], [255000, '12', '매매', 84.99]);
+  assert.equal(new Date(d[1].t).toISOString().slice(0, 10), '2026-10-21');
+  assert.equal(d[2].trade, '전세');
+  assert.equal(N.parseDealRows(['2026.12.01 33억 12층'])[0].price, 330000);
+  assert.equal(N.parseDealRows(['2026.12.01 32억 5000 3층'])[0].price, 325000);
+});

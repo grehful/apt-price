@@ -537,6 +537,13 @@ public class MainActivity extends Activity {
         public boolean filterOn() { return filterOn; }
 
         @JavascriptInterface
+        public void dealsDom(String json) {
+            if (json == null || json.length() > 30000) return;
+            String id = currentId;
+            callJs("window.__dealsDom&&window.__dealsDom(" + JSONObject.quote(id == null ? "" : id) + "," + JSONObject.quote(json) + ")");
+        }
+
+        @JavascriptInterface
         public void diag(String json) {
             if (json == null || json.length() > 20000) return;
             String id = currentId;

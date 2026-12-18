@@ -403,12 +403,43 @@
     return out;
   }
 
+  // 화면에서 읽은 실거래 줄 → [{key, t, trade, price, ex, floor}]
+  // 예: "2026.11.03 25억 5,000 12층", "26.11.03 매매 24억 7층 84㎡"
+  function parseDealRows(rows, def) {
+    const out = [], seen = new Set();
+    for (const raw of rows || []) {
+      const x = String(raw).replace(/\s+/g, ' ');
+      const dm = x.match(/(20\d{2}|\d{2})[.\-\/]\s?(\d{1,2})[.\-\/]\s?(\d{1,2})/);
+      if (!dm) continue;
+      let y = +dm[1]; if (y < 100) y += 2000;
+      const mo = +dm[2], d = +dm[3];
+      if (y < 2000 || y > 2100 || mo < 1 || mo > 12 || d < 1 || d > 31) continue;
+      const t = Date.UTC(y, mo - 1, d);
+      const rest = x.replace(dm[0], ' ');
+      // '억' 뒤 숫자는 천 단위(5,000 / 5000)만 붙인다 ('33억 12층'의 12는 층)
+      const pm = rest.match(/(\d+억(?:\s*\d{0,2},?\d{3}(?!\s*층))?|\d{1,3}(?:,\d{3})+)(?:\s*만)?/);
+      if (!pm) continue;
+      const price = parsePrice(pm[1].replace(/\s/g, ''));
+      if (!price || price < 1000) continue;
+      const trade = /전세/.test(x) ? '전세' : /월세/.test(x) ? '월세' : (/매매/.test(x) ? '매매' : (def && def.trade) || '매매');
+      if (trade === '월세') continue;
+      const fm = x.match(/(\d{1,3})\s*층/);
+      const am = x.match(/([\d.]+)\s*[A-Z]?\s*(㎡|m²)/);
+      const ex = am ? parseFloat(am[1]) : (def && def.ex) || null;
+      const key = [t, trade, price, fm ? fm[1] : '', ex || ''].join('|');
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({ key, t, trade, price, ex: ex && ex < 200 ? ex : null, sup: null, floor: fm ? fm[1] : '' });
+    }
+    return out;
+  }
+
   // 페이지 제목 "잠실엘스 : 네이버페이 부동산" → "잠실엘스"
   function cleanTitle(t) {
     return String(t || '').split(/\s[:|\-–]\s/)[0].replace(/\s*-?\s*네이버.*$/, '').trim();
   }
 
-  const api = { groupTypeNumbers, mergeArts, extractGroups, repNumbers, extractPyeongGroups, extractPyeongTypes, pyeongNumbers, money, extractTax, PYS, findComplexId, parsePrice, fmt, extract, extractDeals, median, snapshot, hasMore, bandOf, summarize, cleanTitle, holdingTax, midFloorTax, REAL_RATIO };
+  const api = { parseDealRows, groupTypeNumbers, mergeArts, extractGroups, repNumbers, extractPyeongGroups, extractPyeongTypes, pyeongNumbers, money, extractTax, PYS, findComplexId, parsePrice, fmt, extract, extractDeals, median, snapshot, hasMore, bandOf, summarize, cleanTitle, holdingTax, midFloorTax, REAL_RATIO };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Naver = api;
 })(this);

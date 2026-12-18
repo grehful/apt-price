@@ -258,13 +258,51 @@
 
   // ---- 앱이 부르면 탭(예: '시세')을 누른다 ----
   window.__aptClickTab = function (name) {
-    var hit = null;
-    [].slice.call(document.querySelectorAll('a,button,li,[role=tab]')).some(function (e) {
-      if (text(e) === name && e.getClientRects().length) { hit = e; return true; }
-      return false;
+    // 글자 조각이 정확히 name 인 것 중 화면 위쪽(탭 막대)에 있는 것을 누른다
+    var best = null, bestY = 1e9;
+    eachText(function (t, el) {
+      if (t !== name || !el || !el.getClientRects().length) return;
+      var y = el.getBoundingClientRect().top + window.scrollY;
+      if (y < bestY) { best = el; bestY = y; }
     });
-    if (hit) { window.scrollTo(0, 0); hit.click(); return true; }
-    return false;
+    window.__aptTabFound = !!best;
+    if (best) {
+      window.scrollTo(0, 0);
+      var tgt = best.closest('a,button,[role=tab],li') || best;
+      tgt.click();
+      // 실거래 줄을 화면에서 읽어 앱에 보낸다 (여러 번: 늦게 그려질 수 있어서)
+      var k = 0, iv = setInterval(function () { k++; scrapeDeals(); if (k >= 10) clearInterval(iv); }, 700);
+    }
+    return !!best;
+  };
+
+  // 날짜와 가격이 함께 있는 짧은 줄 = 실거래 줄로 보고 글자를 모은다
+  var lastDeals = '';
+  var scrapeDeals = function () {
+    if (!document.body || !window.LandSpy || !window.LandSpy.dealsDom) return;
+    var DATE = /(20\d{2}|\d{2})[.\-\/]\s?(\d{1,2})[.\-\/]\s?(\d{1,2})/, PRICE = /\d\s*억|\d{1,3}(,\d{3})+/;
+    // 글자 조각 사이에 띄어쓰기를 넣어 읽는다 (span 이 붙어 있으면 '2026.12.0133억'처럼 붙어버려서)
+    var spaced = function (el) {
+      var w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null), n, out = [];
+      while ((n = w.nextNode()) && out.length < 40) { var t = n.nodeValue.trim(); if (t) out.push(t); }
+      return out.join(' ');
+    };
+    var rows = [], seen = {};
+    var els = document.body.querySelectorAll('li,tr,div,a,dl');
+    for (var i = 0; i < els.length && rows.length < 80; i++) {
+      var e = els[i], x = spaced(e);
+      if (x.length < 8 || x.length > 90 || !DATE.test(x) || !PRICE.test(x)) continue;
+      if (/평균|기준|추정|시세|공시|KB|호가/.test(x)) continue; // 실거래가 아닌 줄은 뺀다
+      // 안쪽에 같은 조건의 더 작은 줄이 있으면 그걸 쓴다
+      var inner = false;
+      for (var c = e.firstElementChild; c; c = c.nextElementSibling) { var cx = spaced(c); if (DATE.test(cx) && PRICE.test(cx)) { inner = true; break; } }
+      if (inner || seen[x]) continue;
+      seen[x] = 1; rows.push(x);
+    }
+    var key = rows.join('\n');
+    if (!rows.length || key === lastDeals) return;
+    lastDeals = key;
+    window.LandSpy.dealsDom(JSON.stringify({ u: location.href, rows: rows }));
   };
 
   // ---- 전체 업데이트 때: 화면을 끝까지 내려서 매물을 모두 불러오게 한다 ----

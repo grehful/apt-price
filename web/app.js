@@ -90,6 +90,24 @@
     if (mergePtypes(it0, types)) save();
   }
 
+  // 시세 탭 화면에서 읽은 실거래 줄
+  let curPassPy = null; // 지금 업데이트 중인 평형 (줄에 면적이 없으면 이 평형으로 본다)
+  window.__dealsDom = (cid, json) => {
+    if (!cid) return;
+    let o; try { o = JSON.parse(json); } catch (e) { return; }
+    const it = items.find(x => x.id === cid);
+    const py = curPassPy || (it && it.pys.length === 1 ? it.pys[0] : null);
+    const exOf = { 25: 59.9, 30: 74.9, 33: 84.9, 40: 114.9 };
+    const deals = Naver.parseDealRows(o.rows, { trade: '매매', ex: py ? exOf[py] : null });
+    const d = diagFor(cid);
+    d.dealRows = (o.rows || []).slice(0, 6);
+    d.dealParsed = deals.length;
+    lastAny[cid] = Date.now();
+    if (!deals.length) return;
+    if (it) { mergeDeals(it, deals); save(); render(); if (graphId === cid) drawGraph(); }
+    else sessionDeals[cid] = (sessionDeals[cid] || []).concat(deals);
+  };
+
   // 네이버 화면에 보인 공시가격·보유세 (글자에서 읽은 값)
   window.__taxInfo = (cid, json) => {
     if (!cid) return;
@@ -236,6 +254,7 @@
     const b0 = lastCap[it.id] || 0;
     // 평형을 알면 그 평형만 고른 화면으로 연다 → 그 평형의 최저가 매물이 맨 앞에 온다
     const nums = py ? Naver.groupTypeNumbers(it.pgroups, [py]) : [];
+    curPassPy = py || null;
     const url = plainNaverUrl(it, code) + (nums.length ? `&articlePyeongTypeNumbers=${nums.join('-')}` : '');
     openNaver(url, it.id, ['scroll']); // 화면을 내려 매물을 더 받게
     naverOpen = { id: it.id, withPy: true };
@@ -258,12 +277,26 @@
       await onePass(it, 'A1', '매매', msg, null);
     }
     const sizes = it.pgroups && it.pgroups.length ? it.pys.slice().sort((a, b) => b - a) : [null];
+    const dealsBefore = (it.deals || []).length;
     for (const py of sizes) {
       for (const [code, label] of [['A1', '매매'], ['B1', '전세']]) {
         if (rpa.stop) return;
         it.upd[(py ? py + '평 ' : '') + label] = await onePass(it, code, label, msg, py);
       }
+      // 이 평형을 고른 화면에서 '시세' 탭을 눌러 실거래를 읽는다
+      if (!rpa.stop && window.Land.clickNaverTab) {
+        if (window.Land.status) window.Land.status(`${msg} · ${py ? py + '평 ' : ''}실거래가`);
+        curPassPy = py || null;
+        window.Land.clickNaverTab('시세');
+        const t1 = Date.now(), any0 = lastAny[it.id] || 0;
+        while (!rpa.stop && Date.now() - t1 < 6000) {
+          await sleep(150);
+          const la = lastAny[it.id] || 0;
+          if (la > any0 && Date.now() - la > 1200) break; // 시세 데이터가 1.2초 동안 더 안 오면 다음으로
+        }
+      }
     }
+    it.dealsGot = (it.deals || []).length - dealsBefore;
   }
 
   async function runUpdate(list) {
@@ -279,19 +312,6 @@
       const before = lastCap[it.id] || 0;
       // 매매, 전세를 차례로 '낮은 가격순'으로 연다. 평형은 고르지 않는다 (앱이 평형별로 나눠 계산)
       await updateOne(it, msg);
-      // 이어서 '시세' 탭을 눌러 실거래 데이터도 받는다
-      if (!rpa.stop && window.Land.clickNaverTab) {
-        if (window.Land.status) window.Land.status(msg + ' · 실거래가');
-        const dealsBefore = (it.deals || []).length;
-        window.Land.clickNaverTab('시세');
-        const t1 = Date.now(), any0 = lastAny[it.id] || 0;
-        while (!rpa.stop && Date.now() - t1 < 7000) {
-          await sleep(150);
-          const la = lastAny[it.id] || 0;
-          if (la > any0 && Date.now() - la > 1500) break; // 시세 데이터가 1.5초 동안 더 안 오면 다음으로
-        }
-        it.dealsGot = (it.deals || []).length - dealsBefore;
-      }
       if ((lastCap[it.id] || 0) > before) done++;
     }
     // 매매나 전세를 하나도 못 받은 단지는 마지막에 한 번 더 (조금 천천히)
@@ -491,6 +511,8 @@
       for (const r of d.raw) lines.push(`▶ ${r.p} (실거래 ${r.deals}건 읽음)`, r.b);
     }
     lines.push(`저장된 실거래: ${(it.deals || []).length}건`);
+    if (d && d.dealRows) lines.push(`시세 탭에서 읽은 줄(${d.dealParsed}건 인식):`, ...d.dealRows);
+    else lines.push('시세 탭에서 읽은 줄: 없음');
     if (it.upd) lines.push(`마지막 업데이트(${when(it.upd.at)}): ${Object.keys(it.upd).filter(k => k !== 'at').map(k => `${k} ${it.upd[k]}건`).join(', ')}`);
     return `<details class="diag"><summary>네이버 연결 정보 (문제 해결용)</summary><pre>${esc(lines.join('\n'))}</pre></details>`;
   }
