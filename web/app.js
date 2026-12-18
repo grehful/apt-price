@@ -124,8 +124,7 @@
   };
   function dealFits(x, py) {
     if (x.ex == null && x.sup == null) return true;
-    if (Naver.bandOf(x) === py) return true;
-    return !!x.pyv && Naver.bandOf({ ex: x.pyv * 3.3058 }) === py; // '평'이 전용 기준일 때
+    return Naver.bandOf(x) === py; // '평'으로 적힌 줄은 공급평으로 본다
   }
 
   // 네이버 화면에 보인 공시가격·보유세 (글자에서 읽은 값)
@@ -183,7 +182,11 @@
     for (const it of a) {
       delete it.rows;
       if (it.deals) it.deals = it.deals.filter(x => x.src === 'dom' || x.floor); // 화면에서 읽은 줄만 남긴다
-      if (it.uid && it.py) { it.pys = [it.py]; out.push(it); continue; }
+      if (it.uid && it.py) {
+        it.pys = [it.py];
+        if (it.arts) it.arts = it.arts.filter(a => Naver.bandOf(a) === it.py); // 평형 나누는 기준이 바뀌어도 그 평형 매물만
+        out.push(it); continue;
+      }
       // 예전 형식(한 단지에 평형 여러 개)은 평형마다 따로 나눈다
       const pys = Array.isArray(it.pys) && it.pys.length ? it.pys : [33];
       for (const py of pys) {
@@ -197,6 +200,10 @@
         if (!out.some(x => x.uid === c.uid)) out.push(c);
       }
     }
+    // 평형 기준을 공급평으로 바꾸면서(0.19.4) 예전 기준으로 받은 실거래는 한 번 비운다 (다음 업데이트 때 다시 받음)
+    try {
+      if (!localStorage.getItem('apt-band2')) { for (const it of out) it.deals = []; localStorage.setItem('apt-band2', '1'); }
+    } catch (e) {}
     return out;
   }
   function byUid(uid) { return items.find(x => x.uid === uid); }

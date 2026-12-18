@@ -103,7 +103,17 @@
   }
 
   // 유사평형 묶음: 전용면적 기준 (없으면 공급면적 평수로)
+  // 평형 구분은 네이버가 붙이는 '평' 이름(공급면적 기준)으로 한다: 29평 → 30평형, 32평 → 33평형
+  //   공급면적을 모를 때만 전용면적으로 본다
   function bandOf(a) {
+    if (a.sup != null && a.sup > 0) {
+      const p = a.sup / 3.3058;
+      if (p >= 22.5 && p < 27.5) return 25;
+      if (p >= 27.5 && p < 31.5) return 30;
+      if (p >= 31.5 && p < 36) return 33;
+      if (p >= 38 && p < 47) return 40;
+      return null;
+    }
     if (a.ex != null) {
       if (a.ex >= 55 && a.ex < 66) return 25;
       if (a.ex >= 66 && a.ex < 80) return 30;

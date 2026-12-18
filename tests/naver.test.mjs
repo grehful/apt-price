@@ -233,3 +233,14 @@ test('실거래 줄이 평으로 나올 때', () => {
   const [b] = N.parseDealRows(['2026.11.03 25평 24억 3층']);
   assert.equal(b.price, 240000); assert.equal(b.pyv, 25);
 });
+
+test('평형은 공급평(네이버 OO평) 기준: 29평→30, 32평→33', () => {
+  assert.equal(N.bandOf({ ex: 63, sup: 29 * 3.3058 }), 30);
+  assert.equal(N.bandOf({ ex: 76.9, sup: 32 * 3.3058 }), 33);
+  assert.equal(N.bandOf({ ex: 84.9, sup: 34 * 3.3058 }), 33);
+  assert.equal(N.bandOf({ ex: 114.9, sup: 45 * 3.3058 }), 40);
+  assert.equal(N.bandOf({ ex: 76.9 }), 30); // 공급면적을 모를 때만 전용으로
+  const G = [{ rep: 1, types: [{ no: 1, ex: 63, sup: 95.9 }] }, { rep: 2, types: [{ no: 2, ex: 76.9, sup: 105.8 }] }];
+  assert.deepEqual(N.groupTypeNumbers(G, [30]), [1]);
+  assert.deepEqual(N.groupTypeNumbers(G, [33]), [2]);
+});
