@@ -105,7 +105,7 @@
   // (세부 평형 번호를 넣으면 묶기가 풀린다)
   const naverUrl = it => {
     const nums = Naver.groupTypeNumbers(it.pgroups, it.pys);
-    return `https://fin.land.naver.com/complexes/${it.id}?tab=article&articleTradeTypes=A1` +
+    return `https://fin.land.naver.com/complexes/${it.id}?tab=article&articleTradeTypes=A1&articleSortingType=PRICE_ASC` +
       (nums.length ? `&articlePyeongTypeNumbers=${nums.join('-')}` : '');
   };
   let naverOpen = null; // {id, withPy} 지금 네이버 화면에 열린 단지
@@ -225,7 +225,8 @@
   const lastAny = {}; // {id: 마지막으로 아무 데이터나 받은 시각}
   let rpa = null;
   // 거래유형을 정하지 않고 열어서 매매·전세 매물을 함께 받는다 (전세 호가도 채우려고)
-  const plainNaverUrl = it => `https://fin.land.naver.com/complexes/${it.id}?tab=article&articleTradeTypes=A1-B1`;
+  // 낮은 가격순(PRICE_ASC)으로 열어야 최저가 매물이 맨 앞에 와서 빠지지 않는다. 매매·전세는 따로 연다
+  const plainNaverUrl = (it, trade) => `https://fin.land.naver.com/complexes/${it.id}?tab=article&articleTradeTypes=${trade}&articleSortingType=PRICE_ASC`;
   window.__naverClosed = () => { if (rpa) rpa.stop = true; };
 
   async function runUpdate(list) {
@@ -239,15 +240,20 @@
       const msg = list.length > 1 ? `업데이트 중 ${i + 1}/${list.length} · ${it.name}` : `${it.name} 업데이트 중`;
       if (window.Land.status) window.Land.status(msg);
       const before = lastCap[it.id] || 0;
-      // 평형도 고르지 않고 연다 (앱이 평형별로 나눠 계산)
-      openNaver(plainNaverUrl(it), it.id, ['scroll']); // 화면을 끝까지 내려 매물을 모두 받게
-      naverOpen = { id: it.id, withPy: true };
-      const t0 = Date.now();
-      while (!rpa.stop && Date.now() - t0 < 40000) {
-        await sleep(250);
-        const lc = lastCap[it.id] || 0;
-        if (lc > before && Date.now() - lc > 3000) break; // 매물이 3초 동안 더 안 오면(끝까지 다 받음) 다음으로
-        if (lc <= before && Date.now() - t0 > 15000) break; // 15초 동안 하나도 못 받으면 건너뜀
+      // 매매, 전세를 차례로 '낮은 가격순'으로 연다. 평형은 고르지 않는다 (앱이 평형별로 나눠 계산)
+      for (const [code, label] of [['A1', '매매'], ['B1', '전세']]) {
+        if (rpa.stop) break;
+        if (window.Land.status) window.Land.status(`${msg} · ${label}`);
+        const b0 = lastCap[it.id] || 0;
+        openNaver(plainNaverUrl(it, code), it.id, ['scroll']); // 화면을 내려 매물을 더 받게
+        naverOpen = { id: it.id, withPy: true };
+        const t0 = Date.now();
+        while (!rpa.stop && Date.now() - t0 < 30000) {
+          await sleep(250);
+          const lc = lastCap[it.id] || 0;
+          if (lc > b0 && Date.now() - lc > 2500) break; // 매물이 2.5초 동안 더 안 오면 다음으로
+          if (lc <= b0 && Date.now() - t0 > 12000) break; // 12초 동안 하나도 못 받으면 건너뜀
+        }
       }
       // 이어서 '시세' 탭을 눌러 실거래 데이터도 받는다
       if (!rpa.stop && window.Land.clickNaverTab) {
