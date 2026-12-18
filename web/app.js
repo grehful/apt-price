@@ -117,7 +117,10 @@
     const d = diagFor(cid);
     d.dealRows = (o.rows || []).slice(0, 6);
     d.dealParsed = deals.length;
+    d.dealTotal = (o.rows || []).length;
+    d.dealFor = it ? `${it.name} ${it.py}평` : '모름';
     lastAny[cid] = Date.now();
+    lastDom[cid] = Date.now();
     if (!deals.length) return;
     if (it) { mergeDeals(it, deals.filter(x => dealFits(x, it.py))); save(); render(); if (graphId === it.uid) drawGraph(); }
     else sessionDeals[cid] = (sessionDeals[cid] || []).concat(deals);
@@ -291,6 +294,7 @@
   // ---- 전체 업데이트: 단지마다 네이버 화면을 열어 매물을 받고 다음 단지로 ----
   const lastCap = {}; // {id: 마지막으로 매물 목록을 받은 시각}
   const lastAny = {}; // {id: 마지막으로 아무 데이터나 받은 시각}
+  const lastDom = {}; // {id: 시세 탭 화면 줄을 마지막으로 받은 시각}
   const hasMore = {}; // {id: 네이버 매물 목록에 다음 페이지가 더 있는지}
   let rpa = null;
   // 거래유형을 정하지 않고 열어서 매매·전세 매물을 함께 받는다 (전세 호가도 채우려고)
@@ -343,11 +347,12 @@
         if (window.Land.status) window.Land.status(`${msg} · ${py ? py + '평 ' : ''}실거래가`);
         curPassPy = py || null;
         window.Land.clickNaverTab('시세');
-        const t1 = Date.now(), any0 = lastAny[it.id] || 0;
-        while (!rpa.stop && Date.now() - t1 < 6000) {
-          await sleep(150);
-          const la = lastAny[it.id] || 0;
-          if (la > any0 && Date.now() - la > 1200) break; // 시세 데이터가 1.2초 동안 더 안 오면 다음으로
+        // 화면의 실거래 줄이 들어오고(더보기로 늘어날 수 있음) 2.5초 동안 더 안 늘면 다음으로. 최대 14초
+        const t1 = Date.now(), dom0 = lastDom[it.id] || 0;
+        while (!rpa.stop && Date.now() - t1 < 14000) {
+          await sleep(200);
+          const ld = lastDom[it.id] || 0;
+          if (ld > dom0 && Date.now() - ld > 2500) break;
         }
       }
     }
@@ -553,7 +558,7 @@
       for (const r of d.raw) lines.push(`▶ ${r.p} (실거래 ${r.deals}건 읽음)`, r.b);
     }
     lines.push(`저장된 실거래: ${(it.deals || []).length}건`);
-    if (d && d.dealRows) lines.push(`시세 탭에서 읽은 줄(${d.dealParsed}건 인식):`, ...d.dealRows);
+    if (d && d.dealRows) lines.push(`시세 탭에서 읽은 줄 ${d.dealTotal || d.dealRows.length}개 중 ${d.dealParsed}건 인식 → ${d.dealFor || ''}:`, ...d.dealRows);
     else lines.push('시세 탭에서 읽은 줄: 없음');
     if (it.upd) lines.push(`마지막 업데이트(${when(it.upd.at)}): ${Object.keys(it.upd).filter(k => k !== 'at').map(k => `${k} ${it.upd[k]}건`).join(', ')}`);
     return `<details class="diag"><summary>네이버 연결 정보 (문제 해결용)</summary><pre>${esc(lines.join('\n'))}</pre></details>`;

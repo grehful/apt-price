@@ -281,7 +281,18 @@
       var tgt = best.closest('a,button,[role=tab],li') || best;
       tgt.click();
       // 실거래 줄을 화면에서 읽어 앱에 보낸다 (여러 번: 늦게 그려질 수 있어서)
-      var k = 0, iv = setInterval(function () { k++; scrapeDeals(); if (k >= 10) clearInterval(iv); }, 700);
+      var k = 0, more = 0, iv = setInterval(function () {
+        k++;
+        scrapeDeals();
+        // 실거래 목록의 '더보기'를 몇 번 눌러 1년치가 보이게 한다
+        if (k > 2 && more < 6) {
+          var mb = null;
+          eachText(function (t, el) { if (!mb && /^(실거래가?\s?)?더\s?보기$/.test(t) && el && el.getClientRects().length) mb = el; });
+          if (mb) { more++; (mb.closest('a,button') || mb).click(); }
+          else window.scrollBy(0, 600);
+        }
+        if (k >= 18) clearInterval(iv);
+      }, 700);
     }
     return !!best;
   };
@@ -299,7 +310,7 @@
     };
     var rows = [], seen = {};
     var els = document.body.querySelectorAll('li,tr,div,a,dl');
-    for (var i = 0; i < els.length && rows.length < 80; i++) {
+    for (var i = 0; i < els.length && rows.length < 150; i++) {
       var e = els[i], x = spaced(e);
       if (x.length < 8 || x.length > 90 || !DATE.test(x) || !PRICE.test(x)) continue;
       if (/평균|기준|추정|시세|공시|KB|호가/.test(x)) continue; // 실거래가 아닌 줄은 뺀다
