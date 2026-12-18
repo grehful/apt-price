@@ -26,6 +26,15 @@
     return null;
   }
 
+  // 지금 네이버 화면이 열려 있는 항목 (그 화면에서 들어온 매물·실거래·보유세는 이 항목에만 넣는다)
+  let activeUid = null;
+  function targetOf(cid) {
+    const a = activeUid && byUid(activeUid);
+    if (a && a.id === cid) return a;
+    const same = items.filter(x => x.id === cid);
+    return same.length === 1 ? same[0] : null; // 같은 단지 항목이 여럿인데 어느 것인지 모르면 넣지 않는다
+  }
+
   // 네이버 공시가격·보유세 기록: it.ntax = {33: {gongsi, prop, jong, total, at}, '?': {...}}
   function mergeTax(it, rows) {
     it.ntax = it.ntax || {};
@@ -40,9 +49,11 @@
   }
   function applyTax(cid, rows) {
     if (!rows.length) return;
-    const it = items.find(x => x.id === cid);
-    if (it) { mergeTax(it, rows); save(); render(); }
-    else sessionTax[cid] = (sessionTax[cid] || []).concat(rows);
+    const it = targetOf(cid);
+    if (it) {
+      const mine = rows.filter(r => !(r.ex || r.sup) || Naver.bandOf({ ex: r.ex || null, sup: r.sup || null }) === it.py);
+      if (mine.length) { mergeTax(it, mine); save(); render(); }
+    } else sessionTax[cid] = (sessionTax[cid] || []).concat(rows);
   }
 
   // ---- 네이버 연결 정보 (문제 해결용) ----
@@ -71,23 +82,27 @@
       else if (a) types.push({ no: +m[1], ex: a.ex, sup: a.sup });
     }
     if (types.length) onTypes(cid, types);
-    if (detailId === cid) renderDetail();
+    if (detailId && (byUid(detailId) || {}).id === cid) renderDetail();
   };
 
   // 유사면적 그룹을 처음 알게 되면, 고른 평형 그룹으로 한 번 다시 연다
   function onGroups(cid, groups) {
-    const it0 = items.find(x => x.id === cid);
-    if (!it0) { sessionGroups[cid] = groups; return; }
-    const before = JSON.stringify(it0.pgroups || null);
-    it0.pgroups = groups;
-    if (JSON.stringify(groups) !== before) save();
-    if (naverOpen && naverOpen.id === cid && !naverOpen.withPy && Naver.groupTypeNumbers(it0.pgroups, naverOpen.pys || it0.pys).length) openItemNaver(it0, naverOpen.pys);
+    const same = items.filter(x => x.id === cid);
+    sessionGroups[cid] = groups;
+    let changed = false;
+    for (const it0 of same) { if (JSON.stringify(it0.pgroups || null) !== JSON.stringify(groups)) { it0.pgroups = groups; changed = true; } }
+    if (changed) save();
+    // '네이버에서 보기'로 연 항목이 평형 번호를 처음 알게 되면 그 평형만 보이게 한 번 다시 연다
+    const it0 = naverOpen && naverOpen.uid && byUid(naverOpen.uid);
+    if (it0 && it0.id === cid && !naverOpen.withPy && !rpa && Naver.groupTypeNumbers(it0.pgroups, [it0.py]).length) openItemNaver(it0);
   }
 
   function onTypes(cid, types) {
-    const it0 = items.find(x => x.id === cid);
-    if (!it0) { sessionPtypes[cid] = (sessionPtypes[cid] || []).concat(types); return; }
-    if (mergePtypes(it0, types)) save();
+    const same = items.filter(x => x.id === cid);
+    if (!same.length) { sessionPtypes[cid] = (sessionPtypes[cid] || []).concat(types); return; }
+    let ch = false;
+    for (const it0 of same) if (mergePtypes(it0, types)) ch = true;
+    if (ch) save();
   }
 
   // 시세 탭 화면에서 읽은 실거래 줄
@@ -95,8 +110,8 @@
   window.__dealsDom = (cid, json) => {
     if (!cid) return;
     let o; try { o = JSON.parse(json); } catch (e) { return; }
-    const it = items.find(x => x.id === cid);
-    const py = curPassPy || (it && it.pys.length === 1 ? it.pys[0] : null);
+    const it = targetOf(cid);
+    const py = it ? it.py : curPassPy;
     const exOf = { 25: 59.9, 30: 74.9, 33: 84.9, 40: 114.9 };
     const deals = Naver.parseDealRows(o.rows, { trade: '매매', ex: py ? exOf[py] : null });
     const d = diagFor(cid);
@@ -104,7 +119,7 @@
     d.dealParsed = deals.length;
     lastAny[cid] = Date.now();
     if (!deals.length) return;
-    if (it) { mergeDeals(it, deals); save(); render(); if (graphId === cid) drawGraph(); }
+    if (it) { mergeDeals(it, deals.filter(x => Naver.bandOf(x) === it.py || (x.ex == null && x.sup == null))); save(); render(); if (graphId === it.uid) drawGraph(); }
     else sessionDeals[cid] = (sessionDeals[cid] || []).concat(deals);
   };
 
@@ -121,8 +136,8 @@
   // 매매 + 고른 평형(단지의 평형 번호를 알면) 으로 여는 새 네이버 주소
   // 매매 + 고른 평형 그룹. 그룹의 '대표 번호'만 넣어야 네이버가 유사면적 묶기를 유지한다
   // (세부 평형 번호를 넣으면 묶기가 풀린다)
-  const naverUrl = (it, pys) => {
-    const nums = Naver.groupTypeNumbers(it.pgroups, pys || it.pys);
+  const naverUrl = it => {
+    const nums = Naver.groupTypeNumbers(it.pgroups, [it.py]);
     return `https://fin.land.naver.com/complexes/${it.id}?tab=article&articleTradeTypes=A1&articleSortingType=PRICE_ASC` +
       (nums.length ? `&articlePyeongTypeNumbers=${nums.join('-')}` : '');
   };
@@ -143,7 +158,7 @@
     if (!it.arts) return;
     const d = today();
     it.hist = (it.hist || []).filter(h => !(h.d === d));
-    for (const r of Naver.snapshot(it.arts, Naver.PYS)) it.hist.push({ d, py: r.py, s: r.s, j: r.j });
+    for (const r of Naver.snapshot(it.arts, [it.py])) it.hist.push({ d, py: r.py, s: r.s, j: r.j });
     const cut = Date.now() - 366 * DAY;
     it.hist = it.hist.filter(h => Date.parse(h.d) >= cut);
   }
@@ -154,11 +169,31 @@
     it.deals = [...m.values()].filter(x => x.t >= cut).sort((a, b) => b.t - a.t).slice(0, 500);
   }
 
+  // 항목 하나 = '단지 + 평형'. 같은 단지라도 평형이 다르면 완전히 별개로 다룬다.
+  //   uid: '단지번호-평형' (예: 22746-33), id: 네이버 단지번호, py: 평형, pys: [py] (옛 코드와 맞추려고 남김)
+  function uidOf(id, py) { return `${id}-${py}`; }
   function load() {
     let a; try { a = JSON.parse(localStorage.getItem(KEY) || '[]'); } catch (e) { a = []; }
-    for (const it of a) { if (!Array.isArray(it.pys) || !it.pys.length) it.pys = [33]; delete it.rows; }
-    return a;
+    const out = [];
+    for (const it of a) {
+      delete it.rows;
+      if (it.uid && it.py) { it.pys = [it.py]; out.push(it); continue; }
+      // 예전 형식(한 단지에 평형 여러 개)은 평형마다 따로 나눈다
+      const pys = Array.isArray(it.pys) && it.pys.length ? it.pys : [33];
+      for (const py of pys) {
+        const c = JSON.parse(JSON.stringify(it));
+        c.py = py; c.pys = [py]; c.uid = uidOf(it.id, py);
+        c.arts = (it.arts || []).filter(x => Naver.bandOf(x) === py);
+        c.hist = (it.hist || []).filter(h => h.py === py);
+        c.deals = (it.deals || []).filter(x => Naver.bandOf(x) === py || (x.ex == null && x.sup == null && pys.length === 1));
+        if (c.ntax) c.ntax = { [py]: it.ntax[py], '?': pys.length === 1 ? it.ntax['?'] : undefined };
+        delete c.upd;
+        if (!out.some(x => x.uid === c.uid)) out.push(c);
+      }
+    }
+    return out;
   }
+  function byUid(uid) { return items.find(x => x.uid === uid); }
   function save() { try { localStorage.setItem(KEY, JSON.stringify(items)); } catch (e) {} }
   const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -174,14 +209,15 @@
     if (window.Land) return new Promise(res => { const id = 'r' + (++seq); pending[id] = res; window.Land.get(id, url); });
     return fetch(url).then(async r => ({ status: r.status, body: await r.text(), url: r.url }), () => ({ status: 0, body: '', url }));
   }
-  function openItemNaver(it, pys) {
-    pys = pys || it.pys;
-    const url = naverUrl(it, pys);
-    naverOpen = { id: it.id, withPy: /articlePyeongTypeNumbers/.test(url), pys };
-    openNaver(url, it.id, pys);
+  function openItemNaver(it) {
+    const url = naverUrl(it);
+    activeUid = it.uid;
+    naverOpen = { id: it.id, uid: it.uid, withPy: /articlePyeongTypeNumbers/.test(url) };
+    openNaver(url, it.id, [it.py]);
   }
   function openNaver(url, cid, pys) {
     if (cid) session[cid] = new Map();
+    if (!cid) activeUid = null; // '찾아 추가'처럼 항목 없이 열 때
     const p = (pys || []).join(',');
     if (window.Land) window.Land.openNaver(url, cid || '', p); else window.open(url, '_blank');
   }
@@ -216,8 +252,8 @@
     if (types.length) onTypes(cid, types); // 평형 번호를 처음 알게 되면 고른 평형 주소로 다시 연다
     const deals = Naver.extractDeals(j, url);
     if (deals.length) {
-      const it = items.find(x => x.id === cid);
-      if (it) { mergeDeals(it, deals); save(); render(); if (graphId === cid) drawGraph(); }
+      const it = targetOf(cid);
+      if (it) { mergeDeals(it, deals.filter(x => Naver.bandOf(x) === it.py || (x.ex == null && x.sup == null))); save(); render(); if (graphId === it.uid) drawGraph(); }
       else sessionDeals[cid] = (sessionDeals[cid] || []).concat(deals);
     }
     applyTax(cid, Naver.extractTax(j));
@@ -226,9 +262,12 @@
     lastCap[cid] = Date.now();
     const m = session[cid] || (session[cid] = new Map());
     for (const a of arts) m.set(a.key, a);
-    const it = items.find(x => x.id === cid);
+    const it = targetOf(cid);
     if (it) {
-      it.arts = Naver.mergeArts(it.arts, [...m.values()]).slice(0, MAX_ARTS); // 받은 '거래유형+평형'만 바꾼다
+      // 이 항목의 평형 매물만 남겨서, 받은 거래유형(매매/전세)만 바꾼다
+      const mine = [...m.values()].filter(a => Naver.bandOf(a) === it.py);
+      if (!mine.length) return;
+      it.arts = Naver.mergeArts((it.arts || []).filter(a => Naver.bandOf(a) === it.py), mine).slice(0, MAX_ARTS);
       it.at = Date.now(); it.src = '네이버 화면'; it.err = '';
       record(it); save(); render();
     }
@@ -252,6 +291,7 @@
 
   // 한 번 열어서 그 거래유형 매물을 받는다. 받은 건수를 돌려준다
   async function onePass(it, code, label, msg, py) {
+    activeUid = it.uid;
     if (window.Land.status) window.Land.status(`${msg} · ${py ? py + '평 ' : ''}${label}`);
     const b0 = lastCap[it.id] || 0;
     // 평형을 알면 그 평형만 고른 화면으로 연다 → 그 평형의 최저가 매물이 맨 앞에 온다
@@ -260,7 +300,8 @@
     const url = plainNaverUrl(it, code) + (nums.length ? `&articlePyeongTypeNumbers=${nums.join('-')}` : '');
     hasMore[it.id] = true;
     openNaver(url, it.id, ['scroll']); // 화면을 내려 매물을 끝까지 받게
-    naverOpen = { id: it.id, withPy: true };
+    activeUid = it.uid;
+    naverOpen = { id: it.id, uid: it.uid, withPy: true };
     const t0 = Date.now();
     while (!rpa.stop && Date.now() - t0 < 40000) {
       await sleep(150);
@@ -273,19 +314,20 @@
     return m ? [...m.values()].filter(a => a.trade === label && (!py || Naver.bandOf(a) === py)).length : 0;
   }
 
-  // 단지 하나 업데이트: 평형마다 매매·전세를 따로 받는다
+  // 항목 하나 업데이트: 그 평형만 고른 화면에서 매매·전세·실거래를 받는다
   async function updateOne(it, msg) {
     it.upd = { at: Date.now() };
-    // 평형 묶음 번호를 아직 모르면 한 번 열어서 알아낸다
+    // 평형 묶음 번호를 아직 모르면 한 번 열어서 알아낸다 (같은 단지 다른 항목이 이미 알면 그걸 쓴다)
+    if (!(it.pgroups && it.pgroups.length) && sessionGroups[it.id]) it.pgroups = sessionGroups[it.id];
     if (!(it.pgroups && it.pgroups.length)) {
       await onePass(it, 'A1', '매매', msg, null);
     }
-    const sizes = it.pgroups && it.pgroups.length ? it.pys.slice().sort((a, b) => b - a) : [null];
+    const sizes = [it.py];
     const dealsBefore = (it.deals || []).length;
     for (const py of sizes) {
       for (const [code, label] of [['A1', '매매'], ['B1', '전세']]) {
         if (rpa.stop) return;
-        it.upd[(py ? py + '평 ' : '') + label] = await onePass(it, code, label, msg, py);
+        it.upd[label] = await onePass(it, code, label, msg, py);
       }
       // 이 평형을 고른 화면에서 '시세' 탭을 눌러 실거래를 읽는다
       if (!rpa.stop && window.Land.clickNaverTab) {
@@ -311,7 +353,7 @@
     render();
     for (let i = 0; i < list.length && !rpa.stop; i++) {
       const it = list[i];
-      const msg = list.length > 1 ? `업데이트 중 ${i + 1}/${list.length} · ${it.name}` : `${it.name} 업데이트 중`;
+      const msg = list.length > 1 ? `업데이트 중 ${i + 1}/${list.length} · ${it.name} ${it.py}평` : `${it.name} ${it.py}평 업데이트 중`;
       if (window.Land.status) window.Land.status(msg);
       const before = lastCap[it.id] || 0;
       // 매매, 전세를 차례로 '낮은 가격순'으로 연다. 평형은 고르지 않는다 (앱이 평형별로 나눠 계산)
@@ -325,9 +367,9 @@
       const it = retry[i];
       for (const k of zeroKeys(it)) {
         if (rpa.stop) break;
-        const m = k.match(/^(?:(\d+)평 )?(매매|전세)$/); if (!m) continue;
+        if (k !== '매매' && k !== '전세') continue;
         await sleep(800);
-        it.upd[k] = await onePass(it, m[2] === '매매' ? 'A1' : 'B1', m[2], `다시 시도 ${i + 1}/${retry.length} · ${it.name}`, m[1] ? +m[1] : null);
+        it.upd[k] = await onePass(it, k === '매매' ? 'A1' : 'B1', k, `다시 시도 ${i + 1}/${retry.length} · ${it.name} ${it.py}평`, it.py);
       }
     }
     const stopped = rpa.stop;
@@ -338,12 +380,13 @@
     if (!stopped && window.Land.closeNaver) window.Land.closeNaver();
     const dealSum = list.reduce((n, it) => n + Math.max(0, it.dealsGot || 0), 0);
     const dealNote = dealSum ? ` 실거래 ${dealSum}건도 새로 받았어요.` : ' 실거래는 아직 못 읽었어요(네이버 연결 정보에 원본이 기록돼요).';
-    showMsg((stopped ? `업데이트를 멈췄어요. ${done}개 단지는 최신 가격으로 바뀌었어요.`
-      : done === list.length ? (list.length > 1 ? `${done}개 단지 모두 최신 가격으로 바꿨어요.` : '')
+    activeUid = null;
+    showMsg((stopped ? `업데이트를 멈췄어요. ${done}개는 최신 가격으로 바뀌었어요.`
+      : done === list.length ? (list.length > 1 ? `${done}개 모두 최신 가격으로 바꿨어요.` : '')
       : `${list.length}개 중 ${done}개만 바꿨어요. 나머지는 네이버에서 매물을 받지 못했어요.`) + dealNote
       + (() => {
         const miss = list.map(it => [it, Object.keys(it.upd || {}).filter(k => k !== 'at' && !it.upd[k])]).filter(x => x[1].length);
-        return miss.length ? ` 매물이 없거나 못 받은 것: ${miss.map(([it, ks]) => `${it.name}(${ks.join('·')})`).join(', ')}` : '';
+        return miss.length ? ` 매물이 없거나 못 받은 것: ${miss.map(([it, ks]) => `${it.name} ${it.py}평(${ks.join('·')})`).join(', ')}` : '';
       })());
     render();
   }
@@ -358,24 +401,30 @@
     return null;
   }
 
+  // 평형마다 별개 항목으로 추가한다. 같은 단지·같은 평형이 이미 있으면 건너뛴다
   function addComplex(id, name, pys, arts) {
     showMsg('');
-    const old = items.find(x => x.id === id);
-    if (old) {
-      old.pys = [...new Set(old.pys.concat(pys))];
-      if (arts) { old.arts = arts.slice(0, MAX_ARTS); old.at = Date.now(); old.src = '네이버 화면'; record(old); }
-      save(); render();
-      showMsg(`‘${old.name}’에 ${pys.join('·')}평형을 추가했어요. 목록에 평형마다 한 줄씩 나와요.`);
-      return;
+    const added = [], dup = [];
+    for (const py of pys.slice().sort((a, b) => b - a)) {
+      const uid = uidOf(id, py);
+      if (byUid(uid)) { dup.push(py); continue; }
+      const same = items.find(x => x.id === id); // 같은 단지 다른 평형이 있으면 이름·평형 번호만 빌린다
+      const it = { uid, id, py, pys: [py], name: same ? same.name : name, added: Date.now() };
+      if (same && same.pgroups) it.pgroups = same.pgroups;
+      if (same && same.ptypes) it.ptypes = same.ptypes;
+      if (sessionGroups[id]) it.pgroups = sessionGroups[id];
+      if (sessionPtypes[id]) mergePtypes(it, sessionPtypes[id]);
+      const mine = (arts || []).filter(a => Naver.bandOf(a) === py);
+      if (mine.length) { it.arts = mine.slice(0, MAX_ARTS); it.at = Date.now(); it.src = '네이버 화면'; record(it); }
+      if (sessionDeals[id]) mergeDeals(it, sessionDeals[id].filter(x => Naver.bandOf(x) === py));
+      if (sessionTax[id]) mergeTax(it, sessionTax[id].filter(r => !(r.ex || r.sup) || Naver.bandOf({ ex: r.ex || null, sup: r.sup || null }) === py));
+      items.unshift(it); added.push(it);
     }
-    const it = { id, name, pys, added: Date.now() };
-    if (arts) { it.arts = arts.slice(0, MAX_ARTS); it.at = Date.now(); it.src = '네이버 화면'; record(it); }
-    if (sessionDeals[id]) { mergeDeals(it, sessionDeals[id]); delete sessionDeals[id]; }
-    if (sessionTax[id]) { mergeTax(it, sessionTax[id]); delete sessionTax[id]; }
-    if (sessionPtypes[id]) { mergePtypes(it, sessionPtypes[id]); delete sessionPtypes[id]; }
-    if (sessionGroups[id]) { it.pgroups = sessionGroups[id]; delete sessionGroups[id]; }
-    items.unshift(it); save(); render();
-    if (!arts) refresh(it);
+    save(); render();
+    if (dup.length) showMsg(`${name} ${dup.join('·')}평형은 이미 목록에 있어요.`);
+    // 새로 넣은 항목은 바로 네이버에서 시세를 받아온다
+    const need = added.filter(it => !it.arts);
+    if (need.length && window.Land) runUpdate(need);
   }
 
   // ---- 시세 불러오기 (자동) ----
@@ -391,22 +440,6 @@
       await sleep(350);
     }
     return out;
-  }
-
-  async function refresh(it) {
-    if (busy[it.id]) return;
-    busy[it.id] = 1; it.err = ''; render();
-    try {
-      const sale = await articles(it.id, 'A1');
-      await sleep(350);
-      const jeonse = await articles(it.id, 'B1');
-      it.arts = sale.concat(jeonse).slice(0, MAX_ARTS);
-      it.at = Date.now(); it.src = '자동'; record(it);
-    } catch (e) {
-      it.err = `자동으로 못 가져왔어요 (${e.message}). ‘네이버에서 보기’를 열면 본 매물로 시세가 채워져요.`;
-    }
-    delete busy[it.id];
-    save(); render();
   }
 
   // ---- 화면 ----
@@ -425,8 +458,8 @@
 
   // ---- 첫 화면: 단지마다 한 줄 ----
   function render() {
-    const rowsN = items.reduce((n, it) => n + it.pys.length, 0);
-    $('#cnt').textContent = items.length ? `${items.length}개 단지${rowsN > items.length ? ` · ${rowsN}개 평형` : ''}` : '';
+    const nCx = new Set(items.map(x => x.id)).size;
+    $('#cnt').textContent = items.length ? (nCx < items.length ? `${nCx}개 단지 · ${items.length}개 평형` : `${items.length}개 단지`) : '';
     $('#rpa').hidden = !items.length;
     $('#cmpBtn').hidden = items.length < 2;
     $('#rpa').disabled = !!rpa;
@@ -435,16 +468,16 @@
     if (!items.length) {
       L.innerHTML = '<div class="empty">아직 단지가 없어요.<br>단지명과 평형을 고르고 추가해 보세요.</div>';
     } else {
-      L.innerHTML = `<table class="sum"><thead><tr><th>단지</th><th>매매 호가</th><th>전세 호가</th><th>보유세</th></tr></thead><tbody>${items.flatMap(it => it.pys.slice().sort((a, b) => b - a).map(py => ({ it, py }))).map(({ it, py }) => {
-        // 같은 단지라도 평형마다 한 줄씩
+      L.innerHTML = `<table class="sum"><thead><tr><th>단지</th><th>매매 호가</th><th>전세 호가</th><th>보유세</th></tr></thead><tbody>${items.map(it => {
+        const py = it.py;
         const r = it.arts ? Naver.summarize(it.arts, [py])[0] : null;
-        const b = busy[it.id];
+        const b = busy[it.uid];
         const sale = b ? '<span class="spin"></span>' : r ? `<b>${esc(shortRange(r.sale))}</b>` : '<i>-</i>';
         const jeon = b ? '' : r ? esc(shortRange(r.jeonse)) : '<i>-</i>';
         const tr = b ? null : taxRow(it, py);
         const tax = b ? '' : tr && tr.total != null ? esc(Naver.fmt(tr.total)) : '<i>-</i>';
         const sub = `${py}평형${it.at ? ' · ' + esc(when(it.at).split(' ')[0]) : it.err ? ' · 시세 없음' : ''}`;
-        return `<tr data-id="${esc(it.id)}" data-py="${py}"><td><b class="nm">${esc(it.name)}</b><i>${sub}</i></td><td>${sale}</td><td>${jeon}</td><td>${tax}</td></tr>`;
+        return `<tr data-uid="${esc(it.uid)}"><td><b class="nm">${esc(it.name)}</b><i>${sub}</i></td><td>${sale}</td><td>${jeon}</td><td>${tax}</td></tr>`;
       }).join('')}</tbody></table>`;
     }
     renderDetail();
@@ -454,11 +487,8 @@
 
   // ---- 상세 화면 ----
   let detailId = null;
-  let detailPy = 33; // 상세 화면에서 보는 평형 (목록에 등록된 평형과 따로)
-  function openDetail(id, py) {
-    detailId = id;
-    const it0 = items.find(x => x.id === id);
-    detailPy = py || (it0 ? Math.max(...it0.pys) : 33);
+  function openDetail(uid) {
+    detailId = uid;
     $('#detail').hidden = false;
     document.body.style.overflow = 'hidden';
     $('#detail').scrollTop = 0;
@@ -468,25 +498,24 @@
 
   function renderDetail() {
     if (!detailId) return;
-    const it = items.find(x => x.id === detailId);
+    const it = byUid(detailId);
     if (!it) { closeDetail(); return; }
-    $('#dTitle').textContent = it.name;
-    const b = busy[it.id];
+    $('#dTitle').textContent = `${it.name} ${it.py}평형`;
+    const b = busy[it.uid];
     let body = '';
     if (b) body = '<div class="st"><span class="spin"></span>네이버 부동산에서 불러오는 중…</div>';
     else if (it.err) body = `<div class="st err">${esc(it.err)}</div>`;
     if (it.arts && !b) {
-      const rows = Naver.summarize(it.arts, [detailPy]);
+      const rows = Naver.summarize(it.arts, [it.py]);
       body += `<table><thead><tr><th>평형</th><th>매매 호가</th><th>전세 호가</th></tr></thead><tbody>${rows.map(r =>
         `<tr><td><b>${r.py}평형</b>${r.areas ? `<br><i>${esc(r.areas)}</i>` : ''}</td>
          <td><b>${esc(r.sale.range)}</b>${r.sale.n ? `<i>${r.sale.n}건</i>` : ''}</td>
          <td>${esc(r.jeonse.range)}${r.jeonse.n ? `<i>${r.jeonse.n}건</i>` : ''}</td></tr>`).join('')}</tbody></table>`;
-      body += `<div class="st">${[esc(when(it.at)) + ' 기준', esc(it.src || ''), `매물 ${it.arts.length}건 중 고른 평형만`].filter(Boolean).join(' · ')}</div>`;
-      body += taxBlock(it, [detailPy]);
+      body += `<div class="st">${[esc(when(it.at)) + ' 기준', esc(it.src || '')].filter(Boolean).join(' · ')}</div>`;
+      body += taxBlock(it, [it.py]);
     }
-    $('#dBody').innerHTML = `<article class="card" data-id="${esc(it.id)}">
-      <div class="top"><div><small>단지번호 ${esc(it.id)} · 평형을 누르면 그 평형을 봐요 (목록은 그대로)</small></div><button class="x" data-a="del" aria-label="${it.pys.length > 1 && it.pys.includes(detailPy) ? detailPy + '평형을 목록에서 빼기' : '단지 삭제'}">×</button></div>
-      <div class="chips">${chips([detailPy], 'data-cp')}</div>
+    $('#dBody').innerHTML = `<article class="card" data-uid="${esc(it.uid)}">
+      <div class="top"><div><small>단지번호 ${esc(it.id)} · ${it.py}평형</small></div><button class="x" data-a="del" aria-label="목록에서 삭제">×</button></div>
       ${body}
       <div class="acts"><button class="go" data-a="go" ${rpa ? 'disabled' : ''}>새로고침</button><button class="nv" data-a="nv">네이버에서 보기</button><button class="gr" data-a="gr">그래프로 보기</button></div>
     </article>${diagBlock(it)}`;
@@ -494,7 +523,7 @@
 
   function diagBlock(it) {
     const d = diagLog[it.id];
-    const nums = Naver.pyeongNumbers(it.ptypes, it.pys);
+    // (같은 단지 항목끼리는 이 기록을 같이 본다)
     const lines = [
       `평형 번호: ${(it.ptypes || []).map(t => t.no + '=' + (t.ex ? '전용' + Math.round(t.ex) : t.sup ? '공급' + Math.round(t.sup) : '?')).join(', ') || '아직 모름'}`,
       `유사면적 그룹: ${(it.pgroups || []).map(g => g.name + '=' + g.rep).join(', ') || '아직 모름'}`,
@@ -524,7 +553,7 @@
   // 보유세: 네이버에서 본 값이 있으면 그 값, 없으면 중층 기준 추정
   function taxRow(it, py) {
     const nt = it.ntax || {};
-    const n = nt[py] || (it.pys.length === 1 ? nt['?'] : null);
+    const n = nt[py] || nt['?'] || null;
     if (n && (n.prop != null || n.jong != null || n.total != null)) {
       const prop = n.prop, jong = n.jong;
       const total = n.total ?? ((prop ?? 0) + (jong ?? 0));
@@ -576,29 +605,24 @@
   });
   $('#browse').addEventListener('click', () => openNaver(M + '/', '', formPys));
   $('#list').addEventListener('click', e => {
-    const tr = e.target.closest('tr[data-id]'); if (tr) openDetail(tr.dataset.id, +tr.dataset.py || 0);
+    const tr = e.target.closest('tr[data-uid]'); if (tr) openDetail(tr.dataset.uid);
   });
   $('#dClose').addEventListener('click', closeDetail);
   $('#rpa').addEventListener('click', () => runUpdate(items.slice()));
   $('#dBody').addEventListener('click', e => {
-    const it = items.find(x => x.id === detailId); if (!it) return;
-    const c = e.target.closest('[data-cp]');
-    if (c) { detailPy = +c.dataset.cp; renderDetail(); return; } // 보기만 바꾸고 목록은 건드리지 않는다
+    const it = byUid(detailId); if (!it) return;
     const b = e.target.closest('[data-a]'); if (!b) return;
     if (b.dataset.a === 'go') runUpdate([it]);
-    if (b.dataset.a === 'nv') openItemNaver(it, [detailPy]);
-    if (b.dataset.a === 'gr') openGraph(it, detailPy);
+    if (b.dataset.a === 'nv') openItemNaver(it);
+    if (b.dataset.a === 'gr') openGraph(it);
     if (b.dataset.a === 'del') {
       if (b.dataset.sure) {
-        // 평형이 여러 개면 지금 보는 평형만 목록에서 빼고, 하나뿐이면 단지를 지운다
-        if (it.pys.length > 1 && it.pys.includes(detailPy)) {
-          it.pys = it.pys.filter(x => x !== detailPy);
-          showMsg(`${it.name} ${detailPy}평형을 목록에서 뺐어요.`);
-          save(); closeDetail(); render();
-        } else { items = items.filter(x => x !== it); save(); closeDetail(); render(); }
+        items = items.filter(x => x !== it);
+        showMsg(`${it.name} ${it.py}평형을 목록에서 뺐어요.`);
+        save(); closeDetail(); render();
       } else {
-        b.dataset.sure = 1; b.textContent = it.pys.length > 1 && it.pys.includes(detailPy) ? `${detailPy}평 빼기?` : '삭제?';
-        b.style.fontSize = '14px'; b.style.color = 'var(--acc)'; b.style.minWidth = '88px';
+        b.dataset.sure = 1; b.textContent = '삭제?';
+        b.style.fontSize = '14px'; b.style.color = 'var(--acc)'; b.style.minWidth = '64px';
         setTimeout(renderDetail, 3000);
       }
     }
@@ -609,10 +633,9 @@
   const RANGES = { '10d': { label: '10일', days: 10 }, '3m': { label: '3개월', days: 91 }, '1y': { label: '1년', days: 365 } };
   const NS = 'http://www.w3.org/2000/svg';
 
-  function openGraph(it, py) {
-    if (py) gPy = py;
-    graphId = it.id;
-    if (!py && !it.pys.includes(gPy)) gPy = it.pys[0];
+  function openGraph(it) {
+    gPy = it.py;
+    graphId = it.uid;
     $('#graph').hidden = false;
     document.body.style.overflow = 'hidden';
     drawGraph();
@@ -626,14 +649,14 @@
   };
 
   function dealsFor(it, py, trade) {
-    return (it.deals || []).filter(x => x.trade === trade && (Naver.bandOf(x) === py ||
-      (x.ex == null && x.sup == null && it.pys.length === 1 && it.pys[0] === py)));
+    return (it.deals || []).filter(x => x.trade === trade && (Naver.bandOf(x) === py || (x.ex == null && x.sup == null && it.py === py)));
   }
 
   function drawGraph() {
-    const it = items.find(x => x.id === graphId); if (!it) { closeGraph(); return; }
-    $('#gTitle').textContent = it.name;
-    $('#gPys').innerHTML = [...new Set(it.pys.concat(gPy))].sort((a, b) => a - b).map(p => `<button type="button" class="chip${p === gPy ? ' on' : ''}" data-gp="${p}">${p}평형</button>`).join('');
+    const it = byUid(graphId); if (!it) { closeGraph(); return; }
+    gPy = it.py;
+    $('#gTitle').textContent = `${it.name} ${it.py}평형`;
+    $('#gPys').innerHTML = '';
     $('#gTrades').innerHTML = ['매매', '전세'].map(t => `<button type="button" class="chip${t === gTrade ? ' on' : ''}" data-gt="${t}">${t}</button>`).join('');
 
     $('#gRanges').innerHTML = Object.keys(RANGES).map(k => `<button type="button" class="chip${k === gRange ? ' on' : ''}" data-gr="${k}">${RANGES[k].label}</button>`).join('');
@@ -719,23 +742,20 @@
   $('#gPys').addEventListener('click', e => { const c = e.target.closest('[data-gp]'); if (c) { gPy = +c.dataset.gp; drawGraph(); } });
   $('#gRanges').addEventListener('click', e => { const c = e.target.closest('[data-gr]'); if (c) { gRange = c.dataset.gr; drawGraph(); } });
   $('#gTrades').addEventListener('click', e => { const c = e.target.closest('[data-gt]'); if (c) { gTrade = c.dataset.gt; drawGraph(); } });
-  $('#gNaver').addEventListener('click', () => { const it = items.find(x => x.id === graphId); if (it) openItemNaver(it, [gPy]); });
+  $('#gNaver').addEventListener('click', () => { const it = byUid(graphId); if (it) openItemNaver(it); });
   window.addEventListener('resize', () => { if (graphId) drawGraph(); });
 
   // ---- 두 단지 비교 ----
   let cmpOpen = false, cTrade = '매매', cRange = '3m';
-  // 단지마다 평형을 따로 고른다 (같은 평형끼리만 비교하는 게 아니니까)
+  // 비교는 항목 대 항목. 평형은 항목마다 정해져 있다 (같은 단지 25평 vs 30평도 그냥 두 항목)
   let cPyA = 33, cPyB = 33;
-  const pyOfSide = c => c === 'a' ? cPyA : cPyB; // 같은 단지를 양쪽에 놓아도 평형은 쪽마다 따로
-  const defaultPy = it => it && it.pys && it.pys.length ? Math.max(...it.pys) : 33;
+  const pyOfSide = c => c === 'a' ? cPyA : cPyB;
   let cSel = (() => { try { return JSON.parse(localStorage.getItem('apt-cmp') || 'null') || {}; } catch (e) { return {}; } })();
 
   function openCmp() {
     cmpOpen = true;
-    if (!items.find(x => x.id === cSel.a)) cSel.a = items[0] && items[0].id;
-    if (!items.find(x => x.id === cSel.b)) cSel.b = (items.find(x => x.id !== cSel.a) || items[0] || {}).id;
-    if (cSel.pa) cPyA = cSel.pa; else cPyA = defaultPy(items.find(x => x.id === cSel.a));
-    if (cSel.pb) cPyB = cSel.pb; else cPyB = defaultPy(items.find(x => x.id === cSel.b));
+    if (!byUid(cSel.a)) cSel.a = items[0] && items[0].uid;
+    if (!byUid(cSel.b)) cSel.b = (items.find(x => x.uid !== cSel.a) || items[0] || {}).uid;
     $('#cmp').hidden = false;
     document.body.style.overflow = 'hidden';
     renderCmp();
@@ -846,18 +866,18 @@
   function renderCmp() {
     if (!cmpOpen) return;
     try { localStorage.setItem('apt-cmp', JSON.stringify(cSel)); } catch (e) {}
-    const opts = sel => items.map(x => `<option value="${esc(x.id)}"${x.id === sel ? ' selected' : ''}>${esc(x.name)}</option>`).join('');
+    const opts = sel => items.map(x => `<option value="${esc(x.uid)}"${x.uid === sel ? ' selected' : ''}>${esc(x.name)} ${x.py}평</option>`).join('');
     $('#cA').innerHTML = opts(cSel.a); $('#cB').innerHTML = opts(cSel.b);
-    const A = items.find(x => x.id === cSel.a), B = items.find(x => x.id === cSel.b);
-    const pyRow = (side, cur) => `<div class="pyrow"><span class="dot d${side}"></span>${Naver.PYS.map(p => `<button type="button" class="chip${p === cur ? ' on' : ''}" data-cpy="${side}${p}">${p}평</button>`).join('')}</div>`;
-    $('#cPys').innerHTML = pyRow('a', cPyA) + pyRow('b', cPyB);
+    const A = byUid(cSel.a), B = byUid(cSel.b);
+    cPyA = A ? A.py : 33; cPyB = B ? B.py : 33;
+    $('#cPys').innerHTML = '';
     const sa = statsOf(A, cPyA), sb = statsOf(B, cPyB);
     const rng = x => !x.n ? '-' : x.lo === x.hi ? Naver.fmt(x.lo) : `${Naver.fmt(x.lo)}~${Naver.fmt(x.hi)}`;
     const f = v => v == null ? '-' : esc(Naver.fmt(v));
     const row = (k, va, vb) => `<tr><td class="k">${k}</td><td>${va}</td><td>${vb}</td></tr>`;
     let diff = '';
     const nmA = A ? `${A.name} ${cPyA}평` : '', nmB = B ? `${B.name} ${cPyB}평` : '';
-    const same = A === B && cPyA === cPyB;
+    const same = A === B;
     if (cPyA !== cPyB && sa && sb && sa.perPy && sb.perPy && !same) {
       const d = sb.perPy - sa.perPy;
       const tot = sa.sale.med && sb.sale.med ? ` 총액은 ${esc((sb.sale.med > sa.sale.med ? nmB : nmA))}이(가) <b>${esc(Naver.fmt(Math.abs(sb.sale.med - sa.sale.med)))}</b> 더 비싸요.` : '';
@@ -940,17 +960,11 @@
 
   $('#cmpBtn').addEventListener('click', openCmp);
   $('#cClose').addEventListener('click', closeCmp);
-  $('#cA').addEventListener('change', e => { cSel.a = e.target.value; cPyA = cSel.pa = defaultPy(items.find(x => x.id === cSel.a)); renderCmp(); });
-  $('#cB').addEventListener('change', e => { cSel.b = e.target.value; cPyB = cSel.pb = defaultPy(items.find(x => x.id === cSel.b)); renderCmp(); });
-  $('#cPys').addEventListener('click', e => {
-    const c = e.target.closest('[data-cpy]'); if (!c) return;
-    const side = c.dataset.cpy[0], p = +c.dataset.cpy.slice(1);
-    if (side === 'a') cPyA = cSel.pa = p; else cPyB = cSel.pb = p;
-    renderCmp();
-  });
+  $('#cA').addEventListener('change', e => { cSel.a = e.target.value; renderCmp(); });
+  $('#cB').addEventListener('change', e => { cSel.b = e.target.value; renderCmp(); });
   $('#cTrades').addEventListener('click', e => { const c = e.target.closest('[data-ct]'); if (c) { cTrade = c.dataset.ct; renderCmp(); } });
-  $('#dTrades').addEventListener('click', e => { const c = e.target.closest('[data-dt]'); if (c) { dTrade = c.dataset.dt; drawDist(items.find(x => x.id === cSel.a), items.find(x => x.id === cSel.b)); } });
-  $('#dRanges').addEventListener('click', e => { const c = e.target.closest('[data-dd]'); if (c) { dDays = +c.dataset.dd; drawDist(items.find(x => x.id === cSel.a), items.find(x => x.id === cSel.b)); } });
+  $('#dTrades').addEventListener('click', e => { const c = e.target.closest('[data-dt]'); if (c) { dTrade = c.dataset.dt; drawDist(byUid(cSel.a), byUid(cSel.b)); } });
+  $('#dRanges').addEventListener('click', e => { const c = e.target.closest('[data-dd]'); if (c) { dDays = +c.dataset.dd; drawDist(byUid(cSel.a), byUid(cSel.b)); } });
   $('#cRanges').addEventListener('click', e => { const c = e.target.closest('[data-cr]'); if (c) { cRange = c.dataset.cr; renderCmp(); } });
 
   // ---- 자동 업데이트 (주기·시간) ----
