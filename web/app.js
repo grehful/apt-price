@@ -952,7 +952,7 @@
       if (s.deals.length > 1) el('polyline', { points: s.deals.slice().sort((p, q) => p.t - q.t).map(d => x(d.t) + ',' + y(d.price)).join(' '), class: 'l' + s.c, 'stroke-width': 1.5, 'stroke-opacity': 0.6 });
       for (const d of s.deals) el('circle', { cx: x(d.t), cy: y(d.price), r: 4.5, class: 'p' + s.c });
     }
-    $('#cLegend').innerHTML = `<span><i class="lg-a"></i>${esc(A ? A.name : '')}</span><span><i class="lg-b"></i>${esc(B ? B.name : '')}</span><span>점: 실거래(거래일)</span>`;
+    $('#cLegend').innerHTML = `<span><i class="lg-a"></i>${esc(A ? A.name + ' ' + A.py + '평' : '')}</span><span><i class="lg-b"></i>${esc(B ? B.name + ' ' + B.py + '평' : '')}</span><span>점: 실거래(거래일)</span>`;
   }
 
   $('#cmpBtn').addEventListener('click', openCmp);
