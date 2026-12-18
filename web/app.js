@@ -192,6 +192,7 @@
     cid = cid || Naver.findComplexId(url, '');
     if (!cid) return;
     if (!/gfp|auth\/mount|community/i.test(url)) lastAny[cid] = Date.now();
+    if (/article\/list/i.test(url)) { const r0 = j.result || j; hasMore[cid] = r0.hasNextPage === true || r0.moreDataYn === 'Y'; }
     let types = Naver.extractPyeongTypes(j);
     if (/front-api\/.*pyeong/i.test(url)) {
       types = types.concat(Naver.extractPyeongGroups(j));
@@ -242,6 +243,7 @@
   // ---- 전체 업데이트: 단지마다 네이버 화면을 열어 매물을 받고 다음 단지로 ----
   const lastCap = {}; // {id: 마지막으로 매물 목록을 받은 시각}
   const lastAny = {}; // {id: 마지막으로 아무 데이터나 받은 시각}
+  const hasMore = {}; // {id: 네이버 매물 목록에 다음 페이지가 더 있는지}
   let rpa = null;
   // 거래유형을 정하지 않고 열어서 매매·전세 매물을 함께 받는다 (전세 호가도 채우려고)
   // 낮은 가격순(PRICE_ASC)으로 열어야 최저가 매물이 맨 앞에 와서 빠지지 않는다. 매매·전세는 따로 연다
@@ -256,14 +258,16 @@
     const nums = py ? Naver.groupTypeNumbers(it.pgroups, [py]) : [];
     curPassPy = py || null;
     const url = plainNaverUrl(it, code) + (nums.length ? `&articlePyeongTypeNumbers=${nums.join('-')}` : '');
-    openNaver(url, it.id, ['scroll']); // 화면을 내려 매물을 더 받게
+    hasMore[it.id] = true;
+    openNaver(url, it.id, ['scroll']); // 화면을 내려 매물을 끝까지 받게
     naverOpen = { id: it.id, withPy: true };
     const t0 = Date.now();
-    while (!rpa.stop && Date.now() - t0 < 15000) {
+    while (!rpa.stop && Date.now() - t0 < 40000) {
       await sleep(150);
-      const lc = lastCap[it.id] || 0;
-      if (lc > b0 && Date.now() - lc > 1200) break; // 매물이 1.2초 동안 더 안 오면 다음으로 (낮은 가격순이라 앞쪽이면 충분)
-      if (lc <= b0 && Date.now() - t0 > 9000) break; // 9초 동안 하나도 못 받으면 건너뜀
+      const lc = lastCap[it.id] || 0, idle = Date.now() - lc;
+      if (lc > b0 && !hasMore[it.id] && idle > 500) break; // 마지막 페이지까지 받았으면 바로 다음으로
+      if (lc > b0 && idle > 3000) break;                     // 더 있다는데 3초째 안 오면 그만
+      if (lc <= b0 && Date.now() - t0 > 9000) break;         // 9초 동안 하나도 못 받으면 건너뜀
     }
     const m = session[it.id];
     return m ? [...m.values()].filter(a => a.trade === label && (!py || Naver.bandOf(a) === py)).length : 0;

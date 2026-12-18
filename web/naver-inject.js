@@ -10,6 +10,10 @@
       try {
         if (typeof t === 'string' && t.length < 3000000 && /^\s*[\[{]/.test(t) && want.test(u) && window.LandSpy) {
           window.LandSpy.capture(String(u), t);
+          // 매물 목록에 다음 페이지가 더 있는지 기억 (화면 내리기를 언제 멈출지)
+          if (/article\/list/i.test(u)) {
+            try { var jj = JSON.parse(t), r0 = jj.result || jj; window.__aptHasNext = r0.hasNextPage !== false && r0.moreDataYn !== 'N'; } catch (e2) {}
+          }
         }
       } catch (e) {}
     };
@@ -319,8 +323,9 @@
         if (d.scrollHeight > d.clientHeight + 200 && /(auto|scroll)/.test(getComputedStyle(d).overflowY)) d.scrollTop = d.scrollHeight;
       });
       if (h === lastH) same++; else { same = 0; lastH = h; }
-      if (same >= 3 || n > 8) clearInterval(scroller);
-    }, 400);
+      // 네이버가 '다음 페이지 없음'이라고 하면 멈추고, 있으면 끝까지 내린다
+      if (window.__aptHasNext === false || same >= 8 || n > 80) clearInterval(scroller);
+    }, 350);
   }
 
   // ---- 네이버 화면 정보 기록 (평형 항목 글자·주소) ----
