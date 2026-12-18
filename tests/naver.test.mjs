@@ -205,3 +205,13 @@ test('새 네이버 매물의 층·동', () => {
   assert.deepEqual([a[0].lv, a[0].fl, a[0].dong, a[0].price], ['mid', '12/33', '246', 330000]);
   assert.equal(new Date(a[0].rt).toISOString().slice(0, 10), '2026-12-16');
 });
+
+test('한 평형만 받아도 다른 평형은 남는다', () => {
+  const old = [
+    { key: 'a', trade: '매매', price: 240000, ex: 59.9 },  // 25평 매매
+    { key: 'b', trade: '매매', price: 280000, ex: 74.9 },  // 30평 매매
+    { key: 'c', trade: '전세', price: 120000, ex: 59.9 },  // 25평 전세
+  ];
+  const m = N.mergeArts(old, [{ key: 'd', trade: '매매', price: 238000, ex: 59.9 }]);
+  assert.deepEqual(m.map(x => x.key).sort(), ['b', 'c', 'd']);
+});

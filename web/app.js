@@ -209,7 +209,7 @@
     for (const a of arts) m.set(a.key, a);
     const it = items.find(x => x.id === cid);
     if (it) {
-      it.arts = Naver.mergeArts(it.arts, [...m.values()]).slice(0, MAX_ARTS);
+      it.arts = Naver.mergeArts(it.arts, [...m.values()], !!rpa).slice(0, MAX_ARTS); // 업데이트 중엔 평형 구분 없이 받으니 통째로
       it.at = Date.now(); it.src = '네이버 화면'; it.err = '';
       record(it); save(); render();
     }

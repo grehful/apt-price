@@ -343,10 +343,13 @@
     return out;
   }
 
-  // 새로 받은 매물로 바꾸되, 이번에 안 받은 거래유형(예: 전세)은 전에 받아둔 것을 남긴다
-  function mergeArts(oldArts, newArts) {
-    const trades = new Set(newArts.map(a => a.trade));
-    return newArts.concat((oldArts || []).filter(a => !trades.has(a.trade)));
+  // 새로 받은 매물로 바꾸되, 이번에 안 받은 '거래유형 + 평형' 묶음은 전에 받아둔 것을 남긴다
+  // (예: 25평만 걸러서 본 뒤에도 30평 매물, 전세 매물이 지워지지 않게)
+  // allSizes: 평형을 거르지 않고 받은 경우(전체 업데이트) → 그 거래유형은 통째로 바꾼다 (없어진 매물 정리)
+  function mergeArts(oldArts, newArts, allSizes) {
+    const k = allSizes ? (a => a.trade) : (a => a.trade + '|' + (bandOf(a) || 'x'));
+    const got = new Set(newArts.map(k));
+    return newArts.concat((oldArts || []).filter(a => !got.has(k(a))));
   }
 
   // 고른 평형에 해당하는 평형 번호들
